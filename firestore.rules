@@ -1,0 +1,141 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        request.auth.token.email == 'admin@wildbeaver.in' ||
+        request.auth.token.email == 'support@wildbeaver.in' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Public catalog: readable by all, writable ONLY by admins
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /collections/{collectionId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /coupons/{couponId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Dynamic Promotional Banners: public read (filtered client/server by status & schedule), admin-only write
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Legacy reviews (read-only)
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Verified Product Reviews:
+    // - Public visitors can read APPROVED reviews ONLY
+    // - Customers can read ONLY their own reviews (any status)
+    // - Admins can read all reviews
+    // - ALL writes go through trusted Firebase Cloud Functions (Admin SDK) to enforce verified purchase & prevent spoofing
+    match /product_reviews/{reviewId} {
+      allow read: if resource.data.status == 'approved'
+                  || isAdmin()
+                  || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Global Review Settings: public read, admin-only write
+    match /review_settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Cloudinary deletion retry queue: server/admin only
+    match /media_deletion_retry_queue/{docId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Users: strict owner isolation; users cannot self-promote or unblock themselves
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+                    && request.resource.data.role == 'customer'
+                    && request.resource.data.accountStatus == 'active';
+      allow update: if (
+        isOwner(userId)
+        && resource.data.accountStatus != 'blocked'
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.accountStatus == resource.data.accountStatus
+      ) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // OTP sessions: STRICTLY server-only (Cloud Functions Admin SDK); never readable/writable by clients
+    match /otp_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    // Payments: customer reads ONLY their own payments; writes are server/admin only
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.customerId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Admin Audit Logs: admin read-only, written by server Cloud Functions
+    match /admin_audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Carts & Wishlists: owner only
+    match /carts/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    match /wishlists/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+
+    // Orders: guest or signed-in customers can place orders; customers can read their own or track by orderNumber
+    match /orders/{orderId} {
+      allow create: if true;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid) || resource.data.orderNumber != null;
+      allow update, delete: if isAdmin();
+    }
+
+    // Newsletter & Contact Messages
+    match /newsletter/{subId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /messages/{msgId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

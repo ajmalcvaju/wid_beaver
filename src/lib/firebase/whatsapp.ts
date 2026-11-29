@@ -1,0 +1,180 @@
+import {
+  collection,
+  getDocs,
+  orderBy,
+  query,
+} from "firebase/firestore";
+import { httpsCallable } from "firebase/functions";
+import { db, functions, isFirebaseConfigured } from "./client";
+import { uploadMediaAsset } from "./storage";
+
+export type PromoAudience = "all" | "repeat" | "with_orders" | "selected" | "test";
+
+export interface WhatsAppCampaignRecord {
+  id: string;
+  imageUrl?: string | null;
+  message: string;
+  offerDetails: string;
+  couponCode: string;
+  audience: PromoAudience;
+  testPhone?: string | null;
+  totalTargeted: number;
+  sentCount: number;
+  failedCount: number;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SendWhatsAppPromoInput {
+  imageUrl?: string;
+  message: string;
+  offerDetails: string;
+  couponCode: string;
+  audience: Exclude<PromoAudience, "test">;
+  customerIds?: string[];
+  testPhone?: string;
+}
+
+export interface SendWhatsAppPromoResult {
+  campaignId: string;
+  totalTargeted: number;
+  sentCount: number;
+  failedCount: number;
+  errors: string[];
+  simulated?: boolean;
+}
+
+const LOCAL_CAMPAIGNS_KEY = "wb_whatsapp_campaigns_v1";
+
+function loadLocalCampaigns(): WhatsAppCampaignRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_CAMPAIGNS_KEY);
+    return raw ? (JSON.parse(raw) as WhatsAppCampaignRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalCampaigns(list: WhatsAppCampaignRecord[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LOCAL_CAMPAIGNS_KEY, JSON.stringify(list));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * Upload a promo banner image from the Admin Dashboard.
+ * 1. Tries signed Cloudinary upload (via Cloud Function `generatePromoUploadSignature`)
+ *    so Meta WhatsApp Cloud API receives a fast, public HTTPS image URL.
+ * 2. Falls back to Firebase Storage / local DataURL preview if Cloudinary isn't configured yet.
+ */
+export async function uploadPromoImage(file: File): Promise<string> {
+  const validTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!validTypes.includes(file.type)) {
+    throw new Error("Please upload a JPG, PNG, or WebP image.");
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error("WhatsApp promo images must be 5 MB or smaller.");
+  }
+
+  // Try signed Cloudinary upload first (best for Meta WhatsApp public HTTPS image URLs)
+  if (isFirebaseConfigured && functions) {
+    try {
+      const signFn = httpsCallable<
+        Record<string, never>,
+        {
+          cloudName: string;
+          apiKey: string;
+          timestamp: number;
+          folder: string;
+          signature: string;
+        }
+      >(functions, "generatePromoUploadSignature");
+      const { data } = await signFn({});
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("api_key", data.apiKey);
+      formData.append("timestamp", String(data.timestamp));
+      formData.append("folder", data.folder);
+      formData.append("signature", data.signature);
+
+      const res = await fetch(
+        `https://api.cloudinary.com/v1_1/${data.cloudName}/image/upload`,
+        { method: "POST", body: formData }
+      );
+      if (res.ok) {
+        const uploaded = (await res.json()) as { secure_url?: string };
+        if (uploaded.secure_url) return uploaded.secure_url;
+      }
+    } catch {
+      // Fall through to Firebase Storage / local preview fallback
+    }
+  }
+
+  return uploadMediaAsset(file, "banners");
+}
+
+export async function fetchWhatsAppCampaigns(): Promise<WhatsAppCampaignRecord[]> {
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(
+        collection(db, "whatsapp_campaigns"),
+        orderBy("createdAt", "desc")
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<WhatsAppCampaignRecord, "id">),
+      }));
+    } catch {
+      return loadLocalCampaigns();
+    }
+  }
+  return loadLocalCampaigns();
+}
+
+export async function sendWhatsAppPromoCampaign(
+  payload: SendWhatsAppPromoInput,
+  fallbackTargetCount = 1,
+  adminEmail = "admin@wildbeaver.in"
+): Promise<SendWhatsAppPromoResult> {
+  if (isFirebaseConfigured && functions) {
+    const fn = httpsCallable<SendWhatsAppPromoInput, SendWhatsAppPromoResult>(
+      functions,
+      "adminSendWhatsAppPromo"
+    );
+    const { data } = await fn(payload);
+    return data;
+  }
+
+  // Local preview mode simulation
+  const campaign: WhatsAppCampaignRecord = {
+    id: `camp_${Date.now()}`,
+    imageUrl: payload.imageUrl || null,
+    message: payload.message,
+    offerDetails: payload.offerDetails,
+    couponCode: payload.couponCode,
+    audience: payload.testPhone ? "test" : payload.audience,
+    testPhone: payload.testPhone || null,
+    totalTargeted: payload.testPhone ? 1 : Math.max(1, fallbackTargetCount),
+    sentCount: payload.testPhone ? 1 : Math.max(1, fallbackTargetCount),
+    failedCount: 0,
+    createdBy: adminEmail,
+    createdAt: new Date().toISOString(),
+  };
+  const existing = loadLocalCampaigns();
+  saveLocalCampaigns([campaign, ...existing]);
+
+  return {
+    campaignId: campaign.id,
+    totalTargeted: campaign.totalTargeted,
+    sentCount: campaign.sentCount,
+    failedCount: 0,
+    errors: [],
+    simulated: true,
+  };
+}
