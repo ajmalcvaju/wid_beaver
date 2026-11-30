@@ -1,5 +1,5 @@
 import { httpsCallable } from "firebase/functions";
-import { functions, isFirebaseConfigured } from "@/lib/firebase/client";
+import { auth, functions, isFirebaseConfigured } from "@/lib/firebase/client";
 import {
   readVideoDuration,
   validateReviewImageFile,
@@ -89,12 +89,21 @@ export async function uploadReviewImage(
   const err = validateReviewImageFile(file, settings);
   if (err) throw new Error(err);
 
-  if (isFirebaseConfigured && functions) {
-    const signFn = httpsCallable<
-      { productId: string; resourceType: "image" },
-      SignedUploadResponse
-    >(functions, "getCloudinaryUploadSignature");
-    const { data: signed } = await signFn({ productId, resourceType: "image" });
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const signRes = await fetch("/api/cloudinary/sign", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ purpose: "review", mediaType: "image", productId }),
+    });
+    if (!signRes.ok) {
+      const errData = (await signRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || "Failed to sign Cloudinary image upload.");
+    }
+    const signed = (await signRes.json()) as SignedUploadResponse;
 
     const formData = new FormData();
     formData.append("file", file);
@@ -145,12 +154,21 @@ export async function uploadReviewVideo(
   const err = validateReviewVideoFile(file, duration, settings);
   if (err) throw new Error(err);
 
-  if (isFirebaseConfigured && functions) {
-    const signFn = httpsCallable<
-      { productId: string; resourceType: "video" },
-      SignedUploadResponse
-    >(functions, "getCloudinaryUploadSignature");
-    const { data: signed } = await signFn({ productId, resourceType: "video" });
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const signRes = await fetch("/api/cloudinary/sign", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ purpose: "review", mediaType: "video", productId }),
+    });
+    if (!signRes.ok) {
+      const errData = (await signRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || "Failed to sign Cloudinary video upload.");
+    }
+    const signed = (await signRes.json()) as SignedUploadResponse;
 
     const formData = new FormData();
     formData.append("file", file);

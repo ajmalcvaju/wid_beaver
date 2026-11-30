@@ -1,22 +1,66 @@
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
-import { storage, isFirebaseConfigured } from "./client";
+import { auth, isFirebaseConfigured } from "./client";
 
 /**
- * Uploads an image or hero video to Firebase Storage.
- * Falls back to a local object URL when Firebase Storage env vars are not yet configured.
+ * Uploads product images, promotional banners, or hero videos directly to Cloudinary
+ * using our signed Vercel API Route (`/api/cloudinary/sign`).
+ * Zero Firebase Storage / Blaze plan required!
  */
 export async function uploadMediaAsset(
   file: File,
   folder: "products" | "banners" | "videos"
 ): Promise<string> {
-  if (isFirebaseConfigured && storage) {
-    const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-    const storageRef = ref(storage, `${folder}/${safeName}`);
-    await uploadBytes(storageRef, file, {
-      contentType: file.type,
-      cacheControl: "public, max-age=31536000",
+  const isVideo = folder === "videos" || file.type.startsWith("video/");
+
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const signRes = await fetch("/api/cloudinary/sign", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        purpose: folder,
+        mediaType: isVideo ? "video" : "image",
+      }),
     });
-    return getDownloadURL(storageRef);
+
+    if (!signRes.ok) {
+      const errData = (await signRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || "Failed to authorize Cloudinary upload.");
+    }
+
+    const signed = (await signRes.json()) as {
+      cloudName: string;
+      apiKey: string;
+      timestamp: number;
+      folder: string;
+      signature: string;
+      resourceType: "image" | "video";
+    };
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("api_key", signed.apiKey);
+    formData.append("timestamp", String(signed.timestamp));
+    formData.append("folder", signed.folder);
+    formData.append("signature", signed.signature);
+
+    const uploadRes = await fetch(
+      `https://api.cloudinary.com/v1_1/${signed.cloudName}/${signed.resourceType}/upload`,
+      { method: "POST", body: formData }
+    );
+    const uploaded = (await uploadRes.json()) as {
+      secure_url?: string;
+      error?: { message?: string };
+    };
+    if (!uploadRes.ok || !uploaded.secure_url) {
+      throw new Error(
+        uploaded?.error?.message || "Cloudinary upload failed."
+      );
+    }
+    return uploaded.secure_url;
   }
+
   return URL.createObjectURL(file);
 }

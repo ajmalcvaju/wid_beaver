@@ -11,10 +11,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Authentication required." }, { status: 401 });
     }
 
-    const body = (await req.json().catch(() => ({}))) as { purpose?: string; mediaType?: string };
-    const purpose = body.purpose === "promo" ? "promo" : "review";
+    const body = (await req.json().catch(() => ({}))) as {
+      purpose?: string;
+      mediaType?: string;
+    };
+    const purpose = String(body.purpose || "review");
+    const isVideo = body.mediaType === "video" || purpose === "videos";
 
-    if (purpose === "promo" && !caller.isAdmin) {
+    const adminOnlyPurposes = new Set(["promo", "products", "banners", "videos"]);
+    if (adminOnlyPurposes.has(purpose) && !caller.isAdmin) {
       return NextResponse.json({ error: "Admin privileges required." }, { status: 403 });
     }
 
@@ -30,12 +35,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const folder =
-      purpose === "promo"
-        ? "ecommerce/whatsapp-promos/images"
-        : body.mediaType === "video"
-          ? "ecommerce/product-reviews/videos"
-          : "ecommerce/product-reviews/images";
+    const folderMap: Record<string, string> = {
+      products: "ecommerce/products",
+      banners: "ecommerce/banners",
+      videos: "ecommerce/videos",
+      promo: "ecommerce/whatsapp-promos/images",
+      review: isVideo
+        ? "ecommerce/product-reviews/videos"
+        : "ecommerce/product-reviews/images",
+    };
+    const folder = folderMap[purpose] || "ecommerce/uploads";
+    const resourceType: "image" | "video" = isVideo ? "video" : "image";
 
     const timestamp = Math.floor(Date.now() / 1000);
     const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
@@ -44,7 +54,14 @@ export async function POST(req: Request) {
       .update(paramsToSign + apiSecret)
       .digest("hex");
 
-    return NextResponse.json({ cloudName, apiKey, timestamp, folder, signature });
+    return NextResponse.json({
+      cloudName,
+      apiKey,
+      timestamp,
+      folder,
+      signature,
+      resourceType,
+    });
   } catch (err) {
     return NextResponse.json(
       { error: (err as Error).message || "Failed to generate Cloudinary signature." },
