@@ -7,7 +7,7 @@ import {
   setDoc,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { db, functions, isFirebaseConfigured } from "./client";
+import { auth, db, functions, isFirebaseConfigured } from "./client";
 import { normalizePhoneNumber } from "@/lib/customers/analytics";
 import type { AdminAuditLog, Order, UserProfile } from "@/types/ecommerce";
 
@@ -137,23 +137,38 @@ export async function requestWhatsAppOtpClient(params: {
     throw new Error("Please enter a valid mobile number.");
   }
 
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      {
-        sent: boolean;
-        normalizedPhone: string;
-        expiresInSeconds: number;
-        resendCooldownSeconds: number;
-      }
-    >(functions, "requestWhatsAppOtp");
-    const { data } = await fn({
-      mode: params.mode,
-      countryCode: params.countryCode,
-      phoneNumber: params.phoneNumber,
-      profile: params.profile,
+  if (isFirebaseConfigured) {
+    const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
+    const res = await fetch("/api/auth/whatsapp-otp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        action: "request",
+        mode: params.mode,
+        countryCode: params.countryCode,
+        phoneNumber: params.phoneNumber,
+        profile: params.profile,
+      }),
     });
-    return data;
+    const data = (await res.json()) as {
+      sent?: boolean;
+      normalizedPhone?: string;
+      expiresInSec?: number;
+      resendCooldownSec?: number;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to send WhatsApp OTP.");
+    }
+    return {
+      sent: Boolean(data.sent),
+      normalizedPhone: data.normalizedPhone || normalizedPhone,
+      expiresInSeconds: data.expiresInSec || 300,
+      resendCooldownSeconds: data.resendCooldownSec || 30,
+    };
   }
 
   // Local preview mode mirror with identical validation & security rules
@@ -236,18 +251,38 @@ export async function verifyWhatsAppOtpClient(params: {
     throw new Error("Please enter the 6-digit OTP.");
   }
 
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      { verified: boolean; customToken?: string; profile?: UserProfile }
-    >(functions, "verifyWhatsAppOtp");
-    const { data } = await fn({
-      mode: params.mode,
-      normalizedPhone: params.normalizedPhone,
-      otp: cleanOtp,
-      profile: params.profile,
+  if (isFirebaseConfigured) {
+    const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
+    const res = await fetch("/api/auth/whatsapp-otp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        action: "verify",
+        mode: params.mode,
+        countryCode: "",
+        phoneNumber: params.normalizedPhone,
+        otp: cleanOtp,
+        fullName: params.profile?.fullName || params.profile?.displayName,
+        email: params.profile?.email,
+      }),
     });
-    return data;
+    const data = (await res.json()) as {
+      verified?: boolean;
+      customToken?: string;
+      profile?: UserProfile;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || "OTP verification failed.");
+    }
+    return {
+      verified: Boolean(data.verified),
+      customToken: data.customToken,
+      profile: data.profile,
+    };
   }
 
   const sessions = readLocal<Record<string, LocalOtpSession>>(LOCAL_OTP_KEY, {});

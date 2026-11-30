@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-/node_modules
+# dependencies (root & functions)
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -17,11 +17,19 @@
 /.next/
 /out/
 
+# firebase & cloud functions build/cache
+/functions/lib/
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
 # production
 /build
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
 
 # debug
@@ -30,8 +38,15 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# secrets & env files (keep example template tracked)
+.env
+.env.*
+!.env.local.example
+functions/.env
+functions/.env.*
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccountKey.json
 
 # vercel
 .vercel

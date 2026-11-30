@@ -9,6 +9,10 @@ export interface ProductVariant {
   price: number;
   compareAtPrice?: number;
   inventory: number;
+  reservedStock?: number;
+  committedStock?: number;
+  lowStockThreshold?: number;
+  weightGrams?: number;
   images?: string[];
 }
 
@@ -71,12 +75,17 @@ export interface CartItem {
 export interface Address {
   id?: string;
   label?: string;
+  addressType?: "Home" | "Office" | "Other";
+  isDefault?: boolean;
   fullName: string;
   phone: string;
+  alternatePhone?: string;
   email: string;
   line1: string;
   line2?: string;
+  landmark?: string;
   city: string;
+  district?: string;
   state: string;
   postalCode: string;
   country: string;
@@ -90,20 +99,33 @@ export type OrderStatus =
   | "shipped"
   | "out_for_delivery"
   | "delivered"
+  | "cancellation_requested"
   | "cancelled"
   | "return_requested"
+  | "return_approved"
+  | "return_rejected"
+  | "pickup_scheduled"
+  | "return_in_transit"
+  | "return_received"
   | "returned"
-  | "refunded";
+  | "partially_refunded"
+  | "refunded"
+  | "payment_failed"
+  | "delivery_failed"
+  | "rto_initiated"
+  | "rto_delivered";
 
 export type PaymentStatus =
   | "pending"
   | "processing"
+  | "authorized"
   | "paid"
   | "successful"
   | "failed"
   | "partially_paid"
   | "partially_refunded"
-  | "refunded";
+  | "refunded"
+  | "cancelled";
 
 export interface OrderStatusHistoryEntry {
   previousStatus: OrderStatus | "none";
@@ -124,22 +146,34 @@ export interface Order {
   discount: number;
   couponCode?: string;
   shippingCost: number;
+  codCharge?: number;
   tax?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
   total: number;
   amountPaid?: number;
   amountPending?: number;
   refundAmount?: number;
   paymentMethod: "cod" | "online";
   paymentGateway?: string;
+  paymentProviderOrderId?: string;
   paymentTransactionId?: string;
   paymentReferenceId?: string;
   paymentDate?: string;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   statusHistory?: OrderStatusHistoryEntry[];
+  invoiceNumber?: string;
+  shipmentId?: string;
   trackingNumber?: string;
+  trackingUrl?: string;
   shippingCarrier?: string;
   estimatedDeliveryDate?: string;
+  deliveredAt?: string;
+  cancellationReason?: string;
+  internalNotes?: string;
+  idempotencyKey?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -256,7 +290,128 @@ export interface StoreSettings {
   heroSubtitle: string;
   announcementText: string;
   codEnabled: boolean;
+  codCharge?: number;
   freeShippingThreshold: number;
   flatShippingRate: number;
+  gstEnabled?: boolean;
+  gstin?: string;
+  legalBusinessName?: string;
+  businessState?: string;
+  businessAddress?: string;
+  hsnCode?: string;
+  gstRateLow?: number; // e.g. 5% for apparel <= 1000
+  gstRateHigh?: number; // e.g. 12% for apparel > 1000
+  returnWindowDays?: number;
+  allowCancelBeforeShip?: boolean;
+  reservationMinutes?: number;
+  lowStockDefaultThreshold?: number;
+  paymentProvider?: "razorpay" | "cashfree" | "phonepe" | "manual";
+  shippingProvider?: "shiprocket" | "delhivery" | "manual";
+  ga4MeasurementId?: string;
+  gtmContainerId?: string;
+  metaPixelId?: string;
   whatsappNotifications?: WhatsAppNotificationSettings;
+}
+
+export type InventoryMovementType =
+  | "initial_stock"
+  | "restock"
+  | "order_reserved"
+  | "order_confirmed"
+  | "reservation_expired"
+  | "order_cancelled"
+  | "return_received"
+  | "return_restocked"
+  | "damaged"
+  | "manual_adjustment";
+
+export interface InventoryMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  variantId: string;
+  sku: string;
+  size: TeeSize;
+  type: InventoryMovementType;
+  quantityDelta: number;
+  previousAvailable: number;
+  newAvailable: number;
+  orderId?: string;
+  reason?: string;
+  actorUid: string;
+  createdAt: string;
+}
+
+export type ReturnExchangeType = "return" | "exchange";
+
+export type ReturnExchangeStatus =
+  | "requested"
+  | "approved"
+  | "rejected"
+  | "pickup_scheduled"
+  | "in_transit"
+  | "received"
+  | "inspected_resellable"
+  | "inspected_damaged"
+  | "refunded"
+  | "exchanged";
+
+export interface ReturnExchangeRequest {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  customerId: string;
+  customerName: string;
+  customerPhone?: string;
+  type: ReturnExchangeType;
+  items: {
+    productId: string;
+    variantId: string;
+    sku: string;
+    name: string;
+    size: TeeSize;
+    quantity: number;
+    unitPrice: number;
+    exchangeSize?: TeeSize;
+  }[];
+  reason: string;
+  comments?: string;
+  photoUrls?: string[];
+  status: ReturnExchangeStatus;
+  inspectionCondition?: "resellable" | "damaged";
+  restocked?: boolean;
+  refundAmount?: number;
+  refundTransactionId?: string;
+  pickupAwb?: string;
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceabilityResult {
+  serviceable: boolean;
+  pinCode: string;
+  city?: string;
+  state?: string;
+  codAvailable: boolean;
+  estimatedDays: number;
+  estimatedDeliveryDate: string;
+  shippingCharge: number;
+  codCharge: number;
+  courierName: string;
+  message?: string;
+}
+
+export interface NotificationLogRecord {
+  id: string;
+  eventType: string;
+  channel: "whatsapp";
+  templateName: string;
+  recipientPhone: string;
+  orderId?: string;
+  status: "queued" | "sent" | "delivered" | "read" | "failed" | "suppressed";
+  attempts: number;
+  errorMessage?: string;
+  createdAt: string;
+  updatedAt: string;
 }

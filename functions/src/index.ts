@@ -691,3 +691,17 @@ export {
   generatePromoUploadSignature,
   adminSendWhatsAppPromo,
 } from "./authOrders";
+
+// Export Production Commerce Engine (Serviceability, Atomic Checkout, Inventory, Returns, WhatsApp Queue)
+export {
+  checkPinServiceability,
+  createCheckoutOrder,
+  verifyOnlinePayment,
+  adminAdjustInventory,
+  cleanupExpiredReservations,
+  requestOrderCancellation,
+  requestReturnOrExchange,
+  adminProcessReturnExchange,
+  processNotificationQueue,
+  whatsappWebhook,
+} from "./commerceEngine";

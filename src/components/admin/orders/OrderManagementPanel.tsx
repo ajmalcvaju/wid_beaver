@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Search, Eye, X, Truck, Clock, MessageSquare, ExternalLink } from "lucide-react";
+import { Search, Eye, X, Truck, Clock, MessageSquare, ExternalLink, FileText, Download } from "lucide-react";
 import type { Order, OrderStatus, PaymentStatus } from "@/types/ecommerce";
 import { adminUpdateOrderStatusClient } from "@/lib/firebase/payments";
+import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
 import { formatPrice } from "@/lib/format";
 
 interface OrderManagementPanelProps {
@@ -21,10 +22,21 @@ const ALL_ORDER_STATUSES: OrderStatus[] = [
   "shipped",
   "out_for_delivery",
   "delivered",
+  "cancellation_requested",
   "cancelled",
   "return_requested",
+  "return_approved",
+  "return_rejected",
+  "pickup_scheduled",
+  "return_in_transit",
+  "return_received",
   "returned",
+  "partially_refunded",
   "refunded",
+  "payment_failed",
+  "delivery_failed",
+  "rto_initiated",
+  "rto_delivered",
 ];
 
 const PAGE_SIZE = 10;
@@ -209,6 +221,50 @@ export function OrderManagementPanel({
 
       {/* Filters */}
       <div className="bg-white rounded-xl border border-neutral-200 p-4 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            const headers = [
+              "Order Number",
+              "Date",
+              "Customer",
+              "Phone",
+              "Total",
+              "Payment Method",
+              "Payment Status",
+              "Order Status",
+            ];
+            const csvRows = [
+              headers.join(","),
+              ...filtered.map((o) =>
+                [
+                  o.orderNumber,
+                  new Date(o.createdAt).toISOString().split("T")[0],
+                  `"${o.shippingAddress.fullName.replace(/"/g, '""')}"`,
+                  o.shippingAddress.phone,
+                  o.total,
+                  o.paymentMethod,
+                  o.paymentStatus,
+                  o.status,
+                ].join(",")
+              ),
+            ];
+            const blob = new Blob([csvRows.join("\n")], {
+              type: "text/csv;charset=utf-8;",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `wildbeaver-orders-${new Date().toISOString().split("T")[0]}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            onNotify(`Exported ${filtered.length} orders to CSV`);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-neutral-300 rounded-lg hover:bg-neutral-50 cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Export CSV
+        </button>
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -381,13 +437,23 @@ export function OrderManagementPanel({
                   (managed independently in Payment Management)
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrderId(null)}
-                className="p-1 rounded hover:bg-neutral-100 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openGstInvoicePrintView(selectedOrder)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-neutral-300 rounded-lg hover:bg-neutral-100 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#A98B5E]" />
+                  GST Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderId(null)}
+                  className="p-1 rounded hover:bg-neutral-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Customer & Calculation */}

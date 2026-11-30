@@ -236,7 +236,12 @@ export function Footer() {
 
         {/* Bottom Copyright & Legal Bar */}
         <div className="mt-14 pt-6 border-t border-[#362D27] flex flex-col sm:flex-row items-center justify-between gap-4 text-[10.5px] text-[#8A8077]">
-          <p className="tracking-[0.06em] uppercase">{SITE_CONFIG.footer.copyright}</p>
+          <div className="space-y-1 text-center sm:text-left">
+            <p className="tracking-[0.06em] uppercase">{SITE_CONFIG.footer.copyright}</p>
+            <p className="text-[10px] text-[#7A7068]">
+              Operated by <span className="text-[#B8ADA2]">BV&amp;J CO.</span> · 1st Floor, Kolakkattil Building, Parambil Bazar, Poloor West, Kozhikode, Kerala 673012 · GSTIN: 32ABHFB8691E1ZE
+            </p>
+          </div>
           <div className="flex items-center gap-6">
             <Link
               href="/faq#privacy"

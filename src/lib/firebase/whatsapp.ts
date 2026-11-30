@@ -4,8 +4,7 @@ import {
   orderBy,
   query,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { db, functions, isFirebaseConfigured } from "./client";
+import { auth, db, isFirebaseConfigured } from "./client";
 import { uploadMediaAsset } from "./storage";
 
 export type PromoAudience = "all" | "repeat" | "with_orders" | "selected" | "test";
@@ -80,38 +79,44 @@ export async function uploadPromoImage(file: File): Promise<string> {
     throw new Error("WhatsApp promo images must be 5 MB or smaller.");
   }
 
-  // Try signed Cloudinary upload first (best for Meta WhatsApp public HTTPS image URLs)
-  if (isFirebaseConfigured && functions) {
+  // Try signed Cloudinary upload via free Vercel API Route first
+  if (isFirebaseConfigured && auth?.currentUser) {
     try {
-      const signFn = httpsCallable<
-        Record<string, never>,
-        {
+      const idToken = await auth.currentUser.getIdToken();
+      const signRes = await fetch("/api/cloudinary/sign", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ purpose: "promo", mediaType: "image" }),
+      });
+      if (signRes.ok) {
+        const data = (await signRes.json()) as {
           cloudName: string;
           apiKey: string;
           timestamp: number;
           folder: string;
           signature: string;
+        };
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("api_key", data.apiKey);
+        formData.append("timestamp", String(data.timestamp));
+        formData.append("folder", data.folder);
+        formData.append("signature", data.signature);
+
+        const res = await fetch(
+          `https://api.cloudinary.com/v1_1/${data.cloudName}/image/upload`,
+          { method: "POST", body: formData }
+        );
+        if (res.ok) {
+          const uploaded = (await res.json()) as { secure_url?: string };
+          if (uploaded.secure_url) return uploaded.secure_url;
         }
-      >(functions, "generatePromoUploadSignature");
-      const { data } = await signFn({});
-
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("api_key", data.apiKey);
-      formData.append("timestamp", String(data.timestamp));
-      formData.append("folder", data.folder);
-      formData.append("signature", data.signature);
-
-      const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${data.cloudName}/image/upload`,
-        { method: "POST", body: formData }
-      );
-      if (res.ok) {
-        const uploaded = (await res.json()) as { secure_url?: string };
-        if (uploaded.secure_url) return uploaded.secure_url;
       }
     } catch {
-      // Fall through to Firebase Storage / local preview fallback
+      // Fall through to local preview fallback
     }
   }
 
@@ -142,12 +147,20 @@ export async function sendWhatsAppPromoCampaign(
   fallbackTargetCount = 1,
   adminEmail = "admin@wildbeaver.in"
 ): Promise<SendWhatsAppPromoResult> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<SendWhatsAppPromoInput, SendWhatsAppPromoResult>(
-      functions,
-      "adminSendWhatsAppPromo"
-    );
-    const { data } = await fn(payload);
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch("/api/whatsapp/promo", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as SendWhatsAppPromoResult & { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || "Failed to send WhatsApp promo.");
+    }
     return data;
   }
 

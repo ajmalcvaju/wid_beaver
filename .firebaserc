@@ -1,6 +1,6 @@
 {
   "projects": {
-    "staging": "wild-beaver"
+    "default": "wild-beavers"
   },
   "targets": {},
   "etags": {}

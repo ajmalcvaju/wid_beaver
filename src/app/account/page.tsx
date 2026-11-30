@@ -24,6 +24,11 @@ import {
   verifyWhatsAppOtpClient,
 } from "@/lib/firebase/customers";
 import { fetchCustomerPayments } from "@/lib/firebase/payments";
+import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
+import {
+  requestOrderCancellationClient,
+  requestReturnOrExchangeClient,
+} from "@/lib/firebase/commerce";
 import { formatPrice } from "@/lib/format";
 import { isValidEmail, isValidPhoneDigits } from "@/lib/customers/analytics";
 import { ProductCard } from "@/components/products/ProductCard";
@@ -553,6 +558,90 @@ export default function AccountPage() {
                             >
                               Track
                             </Link>
+                            <button
+                              type="button"
+                              onClick={() => openGstInvoicePrintView(order)}
+                              className="text-[11px] uppercase tracking-[0.12em] underline text-[#5B4F46] cursor-pointer"
+                            >
+                              GST Invoice
+                            </button>
+                            {["pending", "confirmed", "processing", "packed"].includes(
+                              order.status
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const reason = window.prompt(
+                                    `Enter reason for cancelling order ${order.orderNumber}:`
+                                  );
+                                  if (!reason || !reason.trim()) return;
+                                  try {
+                                    await requestOrderCancellationClient(
+                                      order.id,
+                                      reason.trim()
+                                    );
+                                    setOrders((prev) =>
+                                      prev.map((o) =>
+                                        o.id === order.id
+                                          ? { ...o, status: "cancelled" }
+                                          : o
+                                      )
+                                    );
+                                    setNotice(`Order ${order.orderNumber} cancelled.`);
+                                  } catch (err) {
+                                    setError((err as Error).message || "Cancellation failed.");
+                                  }
+                                }}
+                                className="text-[11px] uppercase tracking-[0.12em] underline text-red-700 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                            {order.status === "delivered" && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const wantExchange = window.confirm(
+                                    "Click OK for a T-Shirt Size Exchange, or Cancel for a Return/Refund."
+                                  );
+                                  const exchangeSize = wantExchange
+                                    ? ((window.prompt("Preferred replacement size (S, M, L, XL, XXL):", "L") || "L").toUpperCase() as
+                                        | "S"
+                                        | "M"
+                                        | "L"
+                                        | "XL"
+                                        | "XXL")
+                                    : undefined;
+                                  const reason = window.prompt(
+                                    `Reason for ${wantExchange ? "size exchange" : "return"}:`
+                                  );
+                                  if (!reason || !reason.trim()) return;
+                                  try {
+                                    await requestReturnOrExchangeClient({
+                                      order,
+                                      type: wantExchange ? "exchange" : "return",
+                                      reason: reason.trim(),
+                                      exchangeSize,
+                                    });
+                                    setOrders((prev) =>
+                                      prev.map((o) =>
+                                        o.id === order.id
+                                          ? { ...o, status: "return_requested" }
+                                          : o
+                                      )
+                                    );
+                                    setNotice(
+                                      `${wantExchange ? "Size exchange" : "Return"} request submitted for ${order.orderNumber}.`
+                                    );
+                                  } catch (err) {
+                                    setError((err as Error).message || "Request failed.");
+                                  }
+                                }}
+                                className="text-[11px] uppercase tracking-[0.12em] underline text-[#211A16] cursor-pointer"
+                              >
+                                Return / Exchange
+                              </button>
+                            )}
                           </div>
                         </div>
 

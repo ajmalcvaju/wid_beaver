@@ -1,30 +1,39 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { CheckCircle2, Lock } from "lucide-react";
+import { CheckCircle2, Lock, Truck, FileText, AlertCircle } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { createOrder } from "@/lib/firebase/firestore";
-import { createPaymentRecord } from "@/lib/firebase/payments";
+import {
+  checkPinServiceabilityClient,
+  placeServerVerifiedOrder,
+} from "@/lib/firebase/commerce";
+import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
+import { trackCommerceEvent } from "@/lib/analytics/tracker";
 import { formatPrice } from "@/lib/format";
-import type { Order } from "@/types/ecommerce";
+import type { Order, ServiceabilityResult } from "@/types/ecommerce";
 
 export default function CheckoutPage() {
   const { cart, cartSubtotal, clearCart, user, coupons, settings } = useStore();
   const [fullName, setFullName] = useState(user?.displayName || "");
   const [email, setEmail] = useState(user?.email || "");
-  const [phone, setPhone] = useState("");
-  const [line1, setLine1] = useState("");
+  const [phone, setPhone] = useState(user?.phone || "");
+  const [line1, setLine1] = useState(user?.addressLine || "");
   const [line2, setLine2] = useState("");
-  const [city, setCity] = useState("");
-  const [stateName, setStateName] = useState("");
-  const [postalCode, setPostalCode] = useState("");
+  const [city, setCity] = useState(user?.city || "");
+  const [stateName, setStateName] = useState(user?.state || "");
+  const [postalCode, setPostalCode] = useState(user?.pinCode || "");
+  const [addressType, setAddressType] = useState<"Home" | "Office" | "Other">("Home");
   const [paymentMethod, setPaymentMethod] = useState<"cod" | "online">(
     settings.codEnabled ? "cod" : "online"
   );
   const [couponCode, setCouponCode] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
+  const [serviceability, setServiceability] = useState<ServiceabilityResult | null>(null);
+  const [checkingPin, setCheckingPin] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [idempotencyKey] = useState(() => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
@@ -38,91 +47,129 @@ export default function CheckoutPage() {
       ? Math.round((cartSubtotal * couponObj.value) / 100)
       : couponObj.value
     : 0;
-  const total = Math.max(0, cartSubtotal - discount);
+  const shippingCost = serviceability?.serviceable
+    ? serviceability.shippingCharge
+    : cartSubtotal - discount >= (settings.freeShippingThreshold ?? 999)
+      ? 0
+      : (settings.flatShippingRate ?? 99);
+  const codCharge =
+    paymentMethod === "cod" ? (serviceability?.codCharge ?? settings.codCharge ?? 0) : 0;
+  const total = Math.max(0, cartSubtotal - discount + shippingCost + codCharge);
+
+  // Track begin_checkout once when checkout opens with items
+  useEffect(() => {
+    if (cart.length > 0) {
+      trackCommerceEvent("begin_checkout", {
+        currency: "INR",
+        value: cartSubtotal,
+        items: cart.map((i) => ({
+          item_id: i.sku,
+          item_name: i.name,
+          price: i.price,
+          quantity: i.quantity,
+        })),
+      });
+    }
+  }, [cart.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-check Indian PIN code serviceability when 6 digits are entered
+  useEffect(() => {
+    const clean = postalCode.replace(/\D/g, "");
+    if (clean.length !== 6) {
+      setServiceability(null);
+      return;
+    }
+    let active = true;
+    setCheckingPin(true);
+    checkPinServiceabilityClient(clean, Math.max(0, cartSubtotal - discount), settings)
+      .then((res) => {
+        if (!active) return;
+        setServiceability(res);
+        if (res.city && !city) setCity(res.city);
+        if (res.state && !stateName) setStateName(res.state);
+        if (!res.codAvailable && paymentMethod === "cod") {
+          setPaymentMethod("online");
+        }
+      })
+      .finally(() => {
+        if (active) setCheckingPin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [postalCode, cartSubtotal, discount, settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setCheckoutError("");
     if (cart.length === 0) return;
     if (user?.accountStatus === "blocked") return;
+
+    const cleanPin = postalCode.replace(/\D/g, "");
+    if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
+      setCheckoutError("Please enter a valid 6-digit Indian PIN code.");
+      return;
+    }
+    if (serviceability && !serviceability.serviceable) {
+      setCheckoutError(
+        serviceability.message || `Delivery is not available for PIN ${cleanPin}.`
+      );
+      return;
+    }
+    if (paymentMethod === "cod" && serviceability && !serviceability.codAvailable) {
+      setCheckoutError("Cash on Delivery is unavailable for this PIN code. Please choose Online Payment.");
+      return;
+    }
+
     setSubmitting(true);
-
-    const orderNumber = `WB-${new Date().getFullYear()}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}`;
-    const now = new Date().toISOString();
-    const orderId = `ord-${Date.now()}`;
-    const txnId = `TXN-${Date.now()}`;
-    const isOnlinePaid = paymentMethod === "online";
-
-    const newOrder: Order = {
-      id: orderId,
-      orderNumber,
-      userId: user?.uid || "guest",
-      items: cart,
-      shippingAddress: {
-        fullName,
-        email,
-        phone,
-        line1,
-        line2,
-        city,
-        state: stateName,
-        postalCode,
-        country: "India",
-      },
-      subtotal: cartSubtotal,
-      discount,
-      couponCode: appliedCode || undefined,
-      shippingCost: 0,
-      tax: 0,
-      total,
-      amountPaid: isOnlinePaid ? total : 0,
-      amountPending: isOnlinePaid ? 0 : total,
-      refundAmount: 0,
-      paymentMethod,
-      paymentGateway: isOnlinePaid ? "Online Checkout" : "Cash on Delivery",
-      paymentTransactionId: txnId,
-      paymentDate: now,
-      paymentStatus: isOnlinePaid ? "successful" : "pending",
-      status: "confirmed",
-      statusHistory: [
-        {
-          previousStatus: "none",
-          newStatus: "confirmed",
-          changedBy: "system",
-          changedAt: now,
-          remarks: "Order placed at checkout",
-        },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    };
-
     try {
-      await createOrder(newOrder);
-      await createPaymentRecord({
-        id: `pay-${Date.now()}`,
-        paymentId: `pay-${Date.now()}`,
-        orderId,
-        orderNumber,
-        customerId: user?.uid || "guest",
-        customerName: fullName,
-        customerPhone: phone,
-        transactionId: txnId,
-        gatewayReference: txnId,
+      const { order } = await placeServerVerifiedOrder({
+        items: cart,
+        shippingAddress: {
+          fullName,
+          email: email.trim(),
+          phone,
+          line1,
+          line2,
+          city,
+          state: stateName,
+          postalCode: cleanPin,
+          addressType,
+          country: "India",
+        },
         paymentMethod,
-        paymentGateway: isOnlinePaid ? "Online Checkout" : "Cash on Delivery",
-        amount: total,
-        amountPaid: isOnlinePaid ? total : 0,
-        refundAmount: 0,
-        currency: "INR",
-        paymentStatus: isOnlinePaid ? "successful" : "pending",
-        paymentDate: now,
-        createdAt: now,
-        updatedAt: now,
+        couponCode: appliedCode || undefined,
+        discount,
+        shippingCost,
+        codCharge,
+        userId: user?.uid || "guest",
+        settings,
+        idempotencyKey,
       });
+
+      trackCommerceEvent(
+        "purchase",
+        {
+          transaction_id: order.orderNumber,
+          currency: "INR",
+          value: order.total,
+          coupon: order.couponCode || undefined,
+          items: order.items.map((i) => ({
+            item_id: i.sku,
+            item_name: i.name,
+            price: i.price,
+            quantity: i.quantity,
+          })),
+        },
+        `purchase_${order.id}`
+      );
+
       clearCart();
-      setConfirmedOrder(newOrder);
+      setConfirmedOrder(order);
+    } catch (err) {
+      setCheckoutError(
+        (err as Error).message || "Unable to place order. Please review your details and try again."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -150,19 +197,29 @@ export default function CheckoutPage() {
             </strong>{" "}
             ({confirmedOrder.paymentMethod === "cod" ? "Cash on Delivery" : "Paid Online"}).
           </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
               href={`/track-order?order=${confirmedOrder.orderNumber}`}
-              className="bg-[#211A16] text-[#F8F5F0] text-[11px] tracking-[0.16em] uppercase px-8 py-3.5"
+              className="bg-[#211A16] text-[#F8F5F0] text-[11px] tracking-[0.16em] uppercase px-7 py-3.5"
             >
               TRACK ORDER
             </Link>
-            <Link
-              href="/shop"
-              className="bg-[#FFFFFF] border border-[#211A16] text-[#211A16] text-[11px] tracking-[0.16em] uppercase px-8 py-3.5"
+            <button
+              type="button"
+              onClick={() => openGstInvoicePrintView(confirmedOrder, settings)}
+              className="inline-flex items-center gap-2 bg-[#FFFFFF] border border-[#211A16] text-[#211A16] text-[11px] tracking-[0.16em] uppercase px-6 py-3.5 cursor-pointer"
             >
-              CONTINUE SHOPPING
-            </Link>
+              <FileText className="w-3.5 h-3.5" />
+              GST INVOICE
+            </button>
+            {!user && (
+              <Link
+                href="/account"
+                className="bg-[#EAE3DA] border border-[#D8CFC4] text-[#211A16] text-[11px] tracking-[0.16em] uppercase px-6 py-3.5"
+              >
+                SAVE ACCOUNT WITH WHATSAPP
+              </Link>
+            )}
           </div>
         </div>
       </section>
@@ -252,13 +309,13 @@ export default function CheckoutPage() {
 
               <div>
                 <label className="block text-[10.5px] uppercase tracking-[0.12em] text-[#6B5F56] mb-1.5">
-                  Email Address *
+                  Email Address (Optional)
                 </label>
                 <input
-                  required
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Optional — for invoice copy"
                   className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
                 />
               </div>
@@ -316,12 +373,54 @@ export default function CheckoutPage() {
                   </label>
                   <input
                     required
+                    maxLength={6}
                     value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
+                    onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, ""))}
+                    placeholder="e.g. 673012"
                     className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
                   />
                 </div>
               </div>
+
+              {/* Address Type & Live PIN Serviceability Feedback */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  {(["Home", "Office", "Other"] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setAddressType(t)}
+                      className={`px-3 py-1 text-[10.5px] uppercase tracking-[0.1em] border cursor-pointer ${
+                        addressType === t
+                          ? "bg-[#211A16] text-[#F8F5F0] border-[#211A16]"
+                          : "bg-[#FFFFFF] text-[#5B4F46] border-[#D8CFC4]"
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                {checkingPin && (
+                  <span className="text-[11px] text-[#6B5F56]">Checking delivery PIN...</span>
+                )}
+                {serviceability && !checkingPin && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                      serviceability.serviceable ? "text-emerald-700" : "text-red-700"
+                    }`}
+                  >
+                    <Truck className="w-3.5 h-3.5" />
+                    {serviceability.message}
+                  </span>
+                )}
+              </div>
+
+              {checkoutError && (
+                <div className="flex items-center gap-2 rounded bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12px] text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{checkoutError}</span>
+                </div>
+              )}
             </div>
 
             {/* Payment Method */}

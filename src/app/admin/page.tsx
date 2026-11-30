@@ -24,6 +24,8 @@ import {
   CreditCard,
   ClipboardList,
   MessageSquare,
+  Boxes,
+  RotateCcw,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import { BannerManagementPanel } from "@/components/admin/banners/BannerManagementPanel";
@@ -34,6 +36,8 @@ import { OrderManagementPanel } from "@/components/admin/orders/OrderManagementP
 import { PaymentManagementPanel } from "@/components/admin/payments/PaymentManagementPanel";
 import { AdminAuditLogPanel } from "@/components/admin/audit/AdminAuditLogPanel";
 import { WhatsAppPromoPanel } from "@/components/admin/marketing/WhatsAppPromoPanel";
+import { InventoryManagementPanel } from "@/components/admin/inventory/InventoryManagementPanel";
+import { ReturnsManagementPanel } from "@/components/admin/returns/ReturnsManagementPanel";
 import {
   fetchAdminAuditLogs,
   fetchAllCustomers,
@@ -75,6 +79,8 @@ type TabId =
   | "banners"
   | "customers"
   | "orders"
+  | "returns"
+  | "inventory"
   | "payments"
   | "reviews"
   | "review-settings"
@@ -453,6 +459,16 @@ export default function AdminDashboardPage() {
               id: "orders" as const,
               label: `Order Management (${orders.length})`,
               icon: ShoppingCart,
+            },
+            {
+              id: "returns" as const,
+              label: "Returns & Exchanges",
+              icon: RotateCcw,
+            },
+            {
+              id: "inventory" as const,
+              label: "Inventory Ledger",
+              icon: Boxes,
             },
             {
               id: "payments" as const,
@@ -994,6 +1010,17 @@ export default function AdminDashboardPage() {
               onNotify={notify}
             />
           )}
+
+          {tab === "inventory" && (
+            <InventoryManagementPanel
+              products={products}
+              adminUid={user?.uid || "admin"}
+              onProductsUpdated={setProducts}
+              onNotify={notify}
+            />
+          )}
+
+          {tab === "returns" && <ReturnsManagementPanel onNotify={notify} />}
         </div>
       </div>
 
