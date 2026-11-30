@@ -118,12 +118,28 @@ export default function AdminDashboardPage() {
   const [newComparePrice, setNewComparePrice] = useState("1899");
   const [newCategory, setNewCategory] = useState("t-shirts");
   const [newColor, setNewColor] = useState("Jet Black");
+  const [newColorHex, setNewColorHex] = useState("#141414");
+  const [newColors, setNewColors] = useState<{ name: string; hex: string }[]>([
+    { name: "Jet Black", hex: "#141414" },
+  ]);
+  const [newSizes, setNewSizes] = useState<TeeSize[]>(ALL_SIZES);
+  const [newBestSeller, setNewBestSeller] = useState(true);
+  const [newArrival, setNewArrival] = useState(true);
+  const [newFeatured, setNewFeatured] = useState(true);
   const [newStock, setNewStock] = useState("25");
   const [newImageUrl, setNewImageUrl] = useState("/images/products/untamed-black.jpg");
   const [uploading, setUploading] = useState(false);
 
   // Edit Product modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editColorName, setEditColorName] = useState("");
+  const [editColorHex, setEditColorHex] = useState("#141414");
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: "product" | "coupon";
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Tracking number edits per order
   const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
@@ -267,6 +283,34 @@ export default function AdminDashboardPage() {
     const stockNum = Number(newStock) || 20;
     const skuBase = `WB-${slug.slice(0, 4).toUpperCase()}`;
 
+    const finalColors =
+      newColors.length > 0
+        ? newColors
+        : [{ name: newColor.trim() || "Jet Black", hex: newColorHex || "#141414" }];
+    const finalSizes = newSizes.length > 0 ? newSizes : ALL_SIZES;
+
+    const generatedVariants = finalColors.flatMap((c) => {
+      const colorCode = c.name
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .slice(0, 3)
+        .toUpperCase() || "CLR";
+      return finalSizes.map((s) => ({
+        id: `${skuBase}-${colorCode}-${s}`.toLowerCase(),
+        size: s,
+        color: c.name,
+        colorHex: c.hex,
+        sku: `${skuBase}-${colorCode}-${s}`,
+        price: priceNum,
+        compareAtPrice: compareNum,
+        inventory: stockNum,
+      }));
+    });
+
+    const selectedCollections: string[] = [];
+    if (newBestSeller) selectedCollections.push("best-sellers");
+    if (newArrival) selectedCollections.push("new-arrivals");
+    if (newCategory === "combos") selectedCollections.push("combos");
+
     const prod: Product = {
       id: `wb-${Date.now()}`,
       slug,
@@ -275,27 +319,18 @@ export default function AdminDashboardPage() {
       shortDescription: `${newName} — ${newSubtitle} combed cotton tee.`,
       description: `WildBeaver ${newName} crafted from heavyweight 100% combed cotton with monochrome screen printing and woven tag.`,
       category: newCategory,
-      collections: ["new-arrivals", "best-sellers"],
+      collections: selectedCollections,
       price: priceNum,
       compareAtPrice: compareNum,
       images: [newImageUrl],
-      sizes: ALL_SIZES,
-      colors: [{ name: newColor, hex: "#141414" }],
-      variants: ALL_SIZES.map((s) => ({
-        id: `${skuBase}-${s}`.toLowerCase(),
-        size: s,
-        color: newColor,
-        colorHex: "#141414",
-        sku: `${skuBase}-${s}`,
-        price: priceNum,
-        compareAtPrice: compareNum,
-        inventory: stockNum,
-      })),
+      sizes: finalSizes,
+      colors: finalColors,
+      variants: generatedVariants,
       fabric: "100% Combed Cotton · 240 GSM",
       fit: "Relaxed Boxy Fit",
       careInstructions: ["Machine wash cold inside-out", "Line dry in shade"],
-      featured: true,
-      bestSeller: true,
+      featured: newFeatured,
+      bestSeller: newBestSeller,
       rating: 5.0,
       reviewCount: 1,
       createdAt: new Date().toISOString(),
@@ -307,27 +342,85 @@ export default function AdminDashboardPage() {
     notify(`Added product "${prod.name}"`);
   }
 
+  /** Ensure every (colour × size) pair has its own dedicated variant object */
+  function ensureVariantMatrix(prod: Product): Product {
+    const colors =
+      prod.colors && prod.colors.length > 0
+        ? prod.colors
+        : [{ name: prod.variants[0]?.color || "Standard", hex: prod.variants[0]?.colorHex || "#141414" }];
+    const sizes = prod.sizes && prod.sizes.length > 0 ? prod.sizes : ALL_SIZES;
+    const skuBase = `WB-${prod.slug.slice(0, 4).toUpperCase()}`;
+
+    const nextVariants = colors.flatMap((c) => {
+      const cc =
+        c.name
+          .replace(/[^a-zA-Z0-9]/g, "")
+          .slice(0, 3)
+          .toUpperCase() || "CLR";
+      return sizes.map((sz) => {
+        const existing = prod.variants.find(
+          (v) =>
+            v.size === sz &&
+            (v.color || "").toLowerCase() === c.name.toLowerCase()
+        );
+        if (existing) {
+          return {
+            ...existing,
+            color: c.name,
+            colorHex: c.hex,
+            price: prod.price,
+            compareAtPrice: prod.compareAtPrice,
+          };
+        }
+        return {
+          id: `${skuBase}-${cc}-${sz}`.toLowerCase(),
+          size: sz,
+          color: c.name,
+          colorHex: c.hex,
+          sku: `${skuBase}-${cc}-${sz}`,
+          price: prod.price,
+          compareAtPrice: prod.compareAtPrice,
+          inventory: 15,
+        };
+      });
+    });
+
+    return {
+      ...prod,
+      colors,
+      sizes,
+      variants: nextVariants,
+    };
+  }
+
   async function handleSaveEditedProduct(e: React.FormEvent) {
     e.preventDefault();
     if (!editingProduct) return;
-    const synced: Product = {
-      ...editingProduct,
-      variants: editingProduct.variants.map((v) => ({
-        ...v,
-        price: editingProduct.price,
-        compareAtPrice: editingProduct.compareAtPrice,
-      })),
-    };
+    const synced = ensureVariantMatrix(editingProduct);
     await saveProduct(synced);
     setProducts((prev) => prev.map((p) => (p.id === synced.id ? synced : p)));
     setEditingProduct(null);
     notify(`Updated "${synced.name}"`);
   }
 
-  async function handleDeleteProduct(id: string) {
-    await removeProduct(id);
-    setProducts((prev) => prev.filter((p) => p.id !== id));
-    notify("Product deleted");
+  async function handleConfirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      if (pendingDelete.type === "product") {
+        await removeProduct(pendingDelete.id);
+        setProducts((prev) => prev.filter((p) => p.id !== pendingDelete.id));
+        notify(`Deleted product "${pendingDelete.label}"`);
+      } else {
+        await deleteCoupon(pendingDelete.id);
+        setCoupons((prev) => prev.filter((c) => c.id !== pendingDelete.id));
+        await refreshCoupons();
+        notify(`Deleted coupon "${pendingDelete.label}"`);
+      }
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function handleFileUpload(
@@ -383,11 +476,8 @@ export default function AdminDashboardPage() {
     notify(`Coupon ${cpn.code} ${updated.active ? "activated" : "paused"}`);
   }
 
-  async function handleDeleteCoupon(id: string) {
-    await deleteCoupon(id);
-    setCoupons((prev) => prev.filter((c) => c.id !== id));
-    await refreshCoupons();
-    notify("Coupon deleted");
+  function requestDeleteCoupon(id: string, code: string) {
+    setPendingDelete({ type: "coupon", id, label: code });
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -606,12 +696,122 @@ export default function AdminDashboardPage() {
                     <option value="oversized">Oversized Tees</option>
                     <option value="combos">Combo Packs</option>
                   </select>
-                  <input
-                    value={newColor}
-                    onChange={(e) => setNewColor(e.target.value)}
-                    placeholder="Colour Name"
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={newColorHex}
+                      onChange={(e) => setNewColorHex(e.target.value)}
+                      title="Pick colour hex"
+                      className="h-9 w-9 p-0.5 border border-neutral-300 rounded cursor-pointer bg-white shrink-0"
+                    />
+                    <input
+                      value={newColor}
+                      onChange={(e) => setNewColor(e.target.value)}
+                      placeholder="Colour Name"
+                      className="flex-1 min-w-0 px-3 py-2 border border-neutral-300 rounded-md text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = newColor.trim();
+                        if (!name) return;
+                        if (!newColors.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+                          setNewColors((prev) => [...prev, { name, hex: newColorHex }]);
+                        }
+                        setNewColor("");
+                      }}
+                      className="px-2.5 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+                {newColors.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-neutral-500">Colours:</span>
+                    {newColors.map((c) => (
+                      <span
+                        key={c.name}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-neutral-200 bg-neutral-50 text-xs"
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border border-neutral-300"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        {c.name}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewColors((prev) => prev.filter((item) => item.name !== c.name))
+                          }
+                          className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                          aria-label={`Remove ${c.name}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-neutral-500">Sizes:</span>
+                  {ALL_SIZES.map((sz) => {
+                    const active = newSizes.includes(sz);
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() =>
+                          setNewSizes((prev) =>
+                            prev.includes(sz)
+                              ? prev.length > 1
+                                ? prev.filter((s) => s !== sz)
+                                : prev
+                              : ALL_SIZES.filter((s) => s === sz || prev.includes(s))
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded border text-xs font-medium cursor-pointer ${
+                          active
+                            ? "bg-[#211A16] text-white border-[#211A16]"
+                            : "bg-white text-neutral-600 border-neutral-300"
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    );
+                  })}
+                  <span className="text-[11px] text-neutral-500 ml-1">
+                    ({Math.max(1, newColors.length) * newSizes.length} variants)
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-neutral-700">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newBestSeller}
+                      onChange={(e) => setNewBestSeller(e.target.checked)}
+                      className="accent-[#211A16]"
+                    />
+                    Best Seller
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newArrival}
+                      onChange={(e) => setNewArrival(e.target.checked)}
+                      className="accent-[#211A16]"
+                    />
+                    New Arrival
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newFeatured}
+                      onChange={(e) => setNewFeatured(e.target.checked)}
+                      className="accent-[#211A16]"
+                    />
+                    Featured Product
+                  </label>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <input
@@ -682,7 +882,9 @@ export default function AdminDashboardPage() {
                           <td className="px-4 py-3 text-right space-x-2">
                             <button
                               type="button"
-                              onClick={() => setEditingProduct(p)}
+                              onClick={() =>
+                                setEditingProduct(ensureVariantMatrix(p))
+                              }
                               className="text-neutral-700 hover:text-black p-1 cursor-pointer"
                               aria-label={`Edit ${p.name}`}
                             >
@@ -690,7 +892,13 @@ export default function AdminDashboardPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleDeleteProduct(p.id)}
+                              onClick={() =>
+                                setPendingDelete({
+                                  type: "product",
+                                  id: p.id,
+                                  label: p.name,
+                                })
+                              }
                               className="text-red-600 hover:text-red-800 p-1 cursor-pointer"
                               aria-label={`Delete ${p.name}`}
                             >
@@ -821,7 +1029,7 @@ export default function AdminDashboardPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteCoupon(c.id)}
+                        onClick={() => requestDeleteCoupon(c.id, c.code)}
                         className="text-red-600 hover:text-red-800 cursor-pointer"
                         aria-label={`Delete ${c.code}`}
                       >
@@ -1128,32 +1336,269 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <label className="block text-xs text-neutral-500 mb-2">
-                Inventory by Size
+                Display Tags &amp; Collections
               </label>
-              <div className="grid grid-cols-5 gap-2">
-                {editingProduct.variants.map((v) => (
-                  <div key={v.id} className="text-center">
-                    <span className="block text-xs font-medium mb-1">
-                      {v.size}
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={v.inventory}
-                      onChange={(e) =>
-                        setEditingProduct({
-                          ...editingProduct,
-                          variants: editingProduct.variants.map((item) =>
-                            item.id === v.id
-                              ? { ...item, inventory: Number(e.target.value) || 0 }
-                              : item
-                          ),
-                        })
-                      }
-                      className="w-full px-2 py-1.5 border rounded-md text-sm text-center"
+              <div className="flex flex-wrap items-center gap-5 rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-xs text-neutral-800">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingProduct.bestSeller)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      const cols = new Set(editingProduct.collections || []);
+                      if (checked) cols.add("best-sellers");
+                      else cols.delete("best-sellers");
+                      setEditingProduct({
+                        ...editingProduct,
+                        bestSeller: checked,
+                        collections: Array.from(cols),
+                      });
+                    }}
+                    className="accent-[#211A16]"
+                  />
+                  Best Seller
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={(editingProduct.collections || []).includes("new-arrivals")}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      const cols = new Set(editingProduct.collections || []);
+                      if (checked) cols.add("new-arrivals");
+                      else cols.delete("new-arrivals");
+                      setEditingProduct({
+                        ...editingProduct,
+                        collections: Array.from(cols),
+                      });
+                    }}
+                    className="accent-[#211A16]"
+                  />
+                  New Arrival
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingProduct.featured)}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        featured: e.target.checked,
+                      })
+                    }
+                    className="accent-[#211A16]"
+                  />
+                  Featured Product
+                </label>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-neutral-500 mb-2">
+                Colours &amp; Sizes (Variants)
+              </label>
+              <div className="flex flex-wrap gap-2 mb-2.5">
+                {(editingProduct.colors || []).map((c, idx) => (
+                  <span
+                    key={`${c.name}-${idx}`}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-neutral-200 bg-neutral-50 text-xs"
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full border border-neutral-300"
+                      style={{ backgroundColor: c.hex }}
                     />
-                  </div>
+                    {c.name}
+                    {editingProduct.colors.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            colors: editingProduct.colors.filter((_, i) => i !== idx),
+                            variants: editingProduct.variants.filter(
+                              (v) => v.color !== c.name
+                            ),
+                          })
+                        }
+                        className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                        aria-label={`Remove ${c.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
                 ))}
+              </div>
+              <div className="flex items-center gap-2 mb-3">
+                <input
+                  type="color"
+                  value={editColorHex}
+                  onChange={(e) => setEditColorHex(e.target.value)}
+                  className="h-9 w-9 p-0.5 border border-neutral-300 rounded cursor-pointer bg-white shrink-0"
+                />
+                <input
+                  value={editColorName}
+                  onChange={(e) => setEditColorName(e.target.value)}
+                  placeholder="Add colour (e.g. Pine Green, Charcoal)"
+                  className="flex-1 px-3 py-2 border rounded-md text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = editColorName.trim();
+                    if (!name) return;
+                    if (
+                      editingProduct.colors.some(
+                        (c) => c.name.toLowerCase() === name.toLowerCase()
+                      )
+                    ) {
+                      return;
+                    }
+                    const colorCode =
+                      name
+                        .replace(/[^a-zA-Z0-9]/g, "")
+                        .slice(0, 3)
+                        .toUpperCase() || "CLR";
+                    const skuBase = `WB-${editingProduct.slug.slice(0, 4).toUpperCase()}`;
+                    const sizesToUse =
+                      editingProduct.sizes.length > 0 ? editingProduct.sizes : ALL_SIZES;
+                    const addedVariants = sizesToUse.map((sz) => ({
+                      id: `${skuBase}-${colorCode}-${sz}-${Date.now().toString().slice(-3)}`.toLowerCase(),
+                      size: sz,
+                      color: name,
+                      colorHex: editColorHex,
+                      sku: `${skuBase}-${colorCode}-${sz}`,
+                      price: editingProduct.price,
+                      compareAtPrice: editingProduct.compareAtPrice,
+                      inventory: 15,
+                    }));
+                    setEditingProduct({
+                      ...editingProduct,
+                      colors: [
+                        ...(editingProduct.colors || []),
+                        { name, hex: editColorHex },
+                      ],
+                      variants: [...editingProduct.variants, ...addedVariants],
+                    });
+                    setEditColorName("");
+                  }}
+                  className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer"
+                >
+                  + Add Colour
+                </button>
+              </div>
+
+              {/* Size toggles */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-neutral-500 mr-1">Sizes:</span>
+                {ALL_SIZES.map((sz) => {
+                  const active = editingProduct.sizes.includes(sz);
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => {
+                        if (active && editingProduct.sizes.length <= 1) return;
+                        if (active) {
+                          setEditingProduct({
+                            ...editingProduct,
+                            sizes: editingProduct.sizes.filter((s) => s !== sz),
+                            variants: editingProduct.variants.filter((v) => v.size !== sz),
+                          });
+                        } else {
+                          const skuBase = `WB-${editingProduct.slug.slice(0, 4).toUpperCase()}`;
+                          const newSizeVariants = editingProduct.colors.map((c) => {
+                            const cc =
+                              c.name
+                                .replace(/[^a-zA-Z0-9]/g, "")
+                                .slice(0, 3)
+                                .toUpperCase() || "CLR";
+                            return {
+                              id: `${skuBase}-${cc}-${sz}-${Date.now().toString().slice(-3)}`.toLowerCase(),
+                              size: sz,
+                              color: c.name,
+                              colorHex: c.hex,
+                              sku: `${skuBase}-${cc}-${sz}`,
+                              price: editingProduct.price,
+                              compareAtPrice: editingProduct.compareAtPrice,
+                              inventory: 15,
+                            };
+                          });
+                          setEditingProduct({
+                            ...editingProduct,
+                            sizes: ALL_SIZES.filter(
+                              (s) => s === sz || editingProduct.sizes.includes(s)
+                            ),
+                            variants: [...editingProduct.variants, ...newSizeVariants],
+                          });
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded border text-xs font-medium cursor-pointer ${
+                        active
+                          ? "bg-[#211A16] text-white border-[#211A16]"
+                          : "bg-white text-neutral-600 border-neutral-300"
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs text-neutral-500 mb-2">
+                Inventory by Variant (Colour × Size)
+              </label>
+              <div className="space-y-3">
+                {editingProduct.colors.map((c) => {
+                  const colorVariants = editingProduct.variants.filter(
+                    (v) => v.color === c.name
+                  );
+                  const displayVariants =
+                    colorVariants.length > 0 ? colorVariants : editingProduct.variants;
+                  return (
+                    <div
+                      key={c.name}
+                      className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-2"
+                    >
+                      <p className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
+                        <span
+                          className="w-3 h-3 rounded-full border border-neutral-300"
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        {c.name}
+                      </p>
+                      <div className="grid grid-cols-5 gap-2">
+                        {displayVariants.map((v) => (
+                          <div key={v.id} className="text-center">
+                            <span className="block text-[11px] font-medium mb-1">
+                              {v.size}
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={v.inventory}
+                              onChange={(e) =>
+                                setEditingProduct({
+                                  ...editingProduct,
+                                  variants: editingProduct.variants.map((item) =>
+                                    item.id === v.id
+                                      ? {
+                                          ...item,
+                                          inventory: Number(e.target.value) || 0,
+                                        }
+                                      : item
+                                  ),
+                                })
+                              }
+                              className="w-full px-2 py-1.5 bg-white border rounded-md text-xs text-center"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1172,6 +1617,69 @@ export default function AdminDashboardPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Global Admin Delete Confirmation Modal */}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/55"
+            onClick={() => !deleting && setPendingDelete(null)}
+          />
+          <div className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2 rounded-full bg-red-50 text-red-600">
+                  <Trash2 className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="font-semibold text-base text-neutral-900">
+                    Confirm Deletion
+                  </h3>
+                  <p className="text-xs text-neutral-500">
+                    This action cannot be undone.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-neutral-700">
+              Are you sure you want to permanently delete this{" "}
+              <span className="font-semibold">{pendingDelete.type}</span>:{" "}
+              <strong className="text-neutral-900">
+                &ldquo;{pendingDelete.label}&rdquo;
+              </strong>
+              ?
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="px-4 py-2 border border-neutral-300 rounded-md text-xs uppercase font-medium cursor-pointer hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 bg-red-600 text-white rounded-md text-xs uppercase font-semibold tracking-wider cursor-pointer hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting ? "Deleting..." : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
