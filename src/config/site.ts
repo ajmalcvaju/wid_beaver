@@ -33,7 +33,7 @@ export const SITE_CONFIG = {
   },
   navLeft: [
     { label: "HOME", href: "/" },
-    { label: "COMBOS", href: "/collections/combos" },
+    { label: "SHOP ALL", href: "/shop" },
   ],
   navRight: [
     { label: "COMPARE", href: "/compare" },

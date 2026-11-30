@@ -48,16 +48,24 @@ export function ProductDetailClient({
       : initialRelated;
 
   const [selectedImage, setSelectedImage] = useState(0);
-  const [selectedSize, setSelectedSize] = useState<TeeSize>("L");
+  const [selectedColor, setSelectedColor] = useState<string>(
+    product.colors[0]?.name || product.variants[0]?.color || ""
+  );
+  const [selectedSize, setSelectedSize] = useState<TeeSize>(
+    product.sizes.includes("L") ? "L" : product.sizes[0] || "L"
+  );
   const [quantity, setQuantity] = useState(1);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState("");
   const [copiedOffer, setCopiedOffer] = useState(false);
 
+  const findVariant = (size: TeeSize, colorName: string) =>
+    product.variants.find((v) => v.size === size && v.color === colorName) ||
+    product.variants.find((v) => v.size === size);
+
   const activeVariant =
-    product.variants.find((v) => v.size === selectedSize) ||
-    product.variants[0];
+    findVariant(selectedSize, selectedColor) || product.variants[0];
   const currentPrice = activeVariant?.price ?? product.price;
   const inStock = activeVariant ? activeVariant.inventory > 0 : false;
   const wishlisted = isWishlisted(product.id);
@@ -131,7 +139,7 @@ export function ProductDetailClient({
   }
 
   const handleBuyNow = () => {
-    addToCart(product, selectedSize, quantity);
+    addToCart(product, selectedSize, quantity, selectedColor);
     router.push("/checkout");
   };
 
@@ -344,27 +352,37 @@ export function ProductDetailClient({
               </div>
             </div>
 
-            {/* Color Swatch */}
+            {/* Color Swatch Selector */}
             <div className="mt-6">
               <p className="text-[11px] tracking-[0.13em] uppercase text-[#211A16] font-medium">
                 Colour:{" "}
                 <span className="text-[#6B5F56] font-normal">
-                  {product.colors[0]?.name}
+                  {selectedColor || product.colors[0]?.name}
                 </span>
               </p>
-              <div className="mt-2.5 flex items-center gap-2">
-                {product.colors.map((c) => (
-                  <span
-                    key={c.name}
-                    title={c.name}
-                    className="w-7 h-7 rounded-full border-2 border-[#211A16] p-0.5 inline-flex items-center justify-center"
-                  >
-                    <span
-                      className="w-full h-full rounded-full border border-[#D8CFC4]"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                  </span>
-                ))}
+              <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                {product.colors.map((c) => {
+                  const isSelected = selectedColor === c.name;
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      title={c.name}
+                      aria-label={`Select colour ${c.name}`}
+                      onClick={() => setSelectedColor(c.name)}
+                      className={`w-7 h-7 rounded-full p-0.5 inline-flex items-center justify-center transition-all cursor-pointer ${
+                        isSelected
+                          ? "border-2 border-[#211A16] scale-105"
+                          : "border border-[#D8CFC4] hover:border-[#211A16]"
+                      }`}
+                    >
+                      <span
+                        className="w-full h-full rounded-full border border-[#D8CFC4]"
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -417,9 +435,7 @@ export function ProductDetailClient({
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     {product.sizes.map((size) => {
-                      const variant = product.variants.find(
-                        (v) => v.size === size
-                      );
+                      const variant = findVariant(size, selectedColor);
                       const available = (variant?.inventory ?? 0) > 0;
                       return (
                         <button
@@ -478,7 +494,9 @@ export function ProductDetailClient({
               <button
                 type="button"
                 disabled={!inStock}
-                onClick={() => addToCart(product, selectedSize, quantity)}
+                onClick={() =>
+                  addToCart(product, selectedSize, quantity, selectedColor)
+                }
                 className="flex-1 min-w-0 h-12 bg-[#211A16] text-[#FFFFFF] text-[11px] tracking-[0.16em] uppercase font-medium hover:bg-[#342A24] active:bg-[#16110E] transition-colors cursor-pointer disabled:opacity-50"
               >
                 ADD TO BAG

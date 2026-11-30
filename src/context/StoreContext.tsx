@@ -55,7 +55,12 @@ interface StoreContextValue {
   closeCart: () => void;
   openSearch: () => void;
   closeSearch: () => void;
-  addToCart: (product: Product, size?: TeeSize, quantity?: number) => void;
+  addToCart: (
+    product: Product,
+    size?: TeeSize,
+    quantity?: number,
+    color?: string
+  ) => void;
   removeFromCart: (variantId: string) => void;
   updateQuantity: (variantId: string, quantity: number) => void;
   clearCart: () => void;
@@ -219,9 +224,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addToCart = useCallback(
-    (product: Product, size: TeeSize = "L", quantity = 1) => {
+    (product: Product, size: TeeSize = "L", quantity = 1, color?: string) => {
       const variant =
-        product.variants.find((v) => v.size === size) || product.variants[0];
+        (color
+          ? product.variants.find((v) => v.size === size && v.color === color)
+          : undefined) ||
+        product.variants.find((v) => v.size === size) ||
+        product.variants[0];
       if (!variant) return;
 
       setCart((prev) => {

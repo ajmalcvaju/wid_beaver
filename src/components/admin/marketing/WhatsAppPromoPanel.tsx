@@ -245,7 +245,11 @@ export function WhatsAppPromoPanel({
               {imageUrl && (
                 <button
                   type="button"
-                  onClick={() => setImageUrl("")}
+                  onClick={() => {
+                    if (window.confirm("Remove this promo banner image?")) {
+                      setImageUrl("");
+                    }
+                  }}
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:underline"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Remove Image

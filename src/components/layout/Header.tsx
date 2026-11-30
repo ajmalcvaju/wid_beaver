@@ -124,7 +124,7 @@ export function Header() {
               </button>
             </div>
             <nav className="flex flex-col gap-5 py-6">
-              {[...SITE_CONFIG.navLeft, { label: "SHOP ALL", href: "/shop" }, ...SITE_CONFIG.navRight, { label: "TRACK ORDER", href: "/track-order" }, { label: "ACCOUNT", href: "/account" }].map(
+              {[...SITE_CONFIG.navLeft, ...SITE_CONFIG.navRight, { label: "TRACK ORDER", href: "/track-order" }, { label: "ACCOUNT", href: "/account" }].map(
                 (item) => (
                   <Link
                     key={item.href}

@@ -163,6 +163,9 @@ export function ProductReviewsPanel({
 
   async function handleDeleteReply() {
     if (!selectedReview) return;
+    if (!window.confirm("Are you sure you want to delete this store response?")) {
+      return;
+    }
     await adminModerateReview({
       reviewId: selectedReview.id,
       action: "deleteReply",
