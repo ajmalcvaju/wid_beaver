@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Banner } from "@/types/banner";
 import type { Product } from "@/types/ecommerce";
 import { resolveBannerCtaUrl } from "@/lib/banners/utils";
+import { getOptimizedCloudinaryImageUrl } from "@/lib/cloudinary/upload";
 
 interface SingleBannerSlideProps {
   banner: Banner;
@@ -68,8 +69,11 @@ export function SingleBannerSlide({
   const isExternal =
     ctaUrl.startsWith("http://") || ctaUrl.startsWith("https://");
 
-  const mobileImg = banner.mobileImage?.trim() || banner.desktopImage;
-  const desktopImg = banner.desktopImage;
+  const mobileImg = getOptimizedCloudinaryImageUrl(
+    banner.mobileImage?.trim() || banner.desktopImage,
+    900
+  );
+  const desktopImg = getOptimizedCloudinaryImageUrl(banner.desktopImage, 1600);
 
   const heightClass =
     previewViewport === "mobile"
@@ -139,6 +143,7 @@ export function SingleBannerSlide({
             src={desktopImg}
             alt={banner.altText || banner.bannerName}
             loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover object-center"
           />
         </picture>

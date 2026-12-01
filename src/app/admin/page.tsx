@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   LayoutDashboard,
@@ -28,16 +29,83 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
-import { BannerManagementPanel } from "@/components/admin/banners/BannerManagementPanel";
-import { ProductReviewsPanel } from "@/components/admin/reviews/ProductReviewsPanel";
-import { ReviewSettingsPanel } from "@/components/admin/reviews/ReviewSettingsPanel";
-import { CustomerManagementPanel } from "@/components/admin/customers/CustomerManagementPanel";
-import { OrderManagementPanel } from "@/components/admin/orders/OrderManagementPanel";
-import { PaymentManagementPanel } from "@/components/admin/payments/PaymentManagementPanel";
-import { AdminAuditLogPanel } from "@/components/admin/audit/AdminAuditLogPanel";
-import { WhatsAppPromoPanel } from "@/components/admin/marketing/WhatsAppPromoPanel";
-import { InventoryManagementPanel } from "@/components/admin/inventory/InventoryManagementPanel";
-import { ReturnsManagementPanel } from "@/components/admin/returns/ReturnsManagementPanel";
+
+const panelLoading = () => (
+  <div className="bg-white rounded-[8px] border border-[#E5DDD3] p-10 text-center text-[12px] text-[#6B5F56]">
+    Loading module...
+  </div>
+);
+
+const BannerManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/banners/BannerManagementPanel").then(
+      (mod) => mod.BannerManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const ProductReviewsPanel = dynamic(
+  () =>
+    import("@/components/admin/reviews/ProductReviewsPanel").then(
+      (mod) => mod.ProductReviewsPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const ReviewSettingsPanel = dynamic(
+  () =>
+    import("@/components/admin/reviews/ReviewSettingsPanel").then(
+      (mod) => mod.ReviewSettingsPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const CustomerManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/customers/CustomerManagementPanel").then(
+      (mod) => mod.CustomerManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const OrderManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/orders/OrderManagementPanel").then(
+      (mod) => mod.OrderManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const PaymentManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/payments/PaymentManagementPanel").then(
+      (mod) => mod.PaymentManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const AdminAuditLogPanel = dynamic(
+  () =>
+    import("@/components/admin/audit/AdminAuditLogPanel").then(
+      (mod) => mod.AdminAuditLogPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const WhatsAppPromoPanel = dynamic(
+  () =>
+    import("@/components/admin/marketing/WhatsAppPromoPanel").then(
+      (mod) => mod.WhatsAppPromoPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const InventoryManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/inventory/InventoryManagementPanel").then(
+      (mod) => mod.InventoryManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const ReturnsManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/returns/ReturnsManagementPanel").then(
+      (mod) => mod.ReturnsManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
 import {
   fetchAdminAuditLogs,
   fetchAllCustomers,
@@ -61,6 +129,10 @@ import {
 import { uploadMediaAsset } from "@/lib/firebase/storage";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import { formatPrice } from "@/lib/format";
+import {
+  DEFAULT_PRODUCT_CATEGORIES,
+  DEFAULT_STORE_SETTINGS,
+} from "@/data/seed";
 import type {
   AdminAuditLog,
   Coupon,
@@ -68,6 +140,7 @@ import type {
   OrderStatus,
   PaymentRecord,
   Product,
+  ProductCategoryOption,
   StoreSettings,
   TeeSize,
   UserProfile,
@@ -135,11 +208,18 @@ export default function AdminDashboardPage() {
   const [editColorName, setEditColorName] = useState("");
   const [editColorHex, setEditColorHex] = useState("#141414");
   const [pendingDelete, setPendingDelete] = useState<{
-    type: "product" | "coupon";
+    type: "product" | "coupon" | "category";
     id: string;
     label: string;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Category Management modal
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [editingCatSlug, setEditingCatSlug] = useState<string | null>(null);
+  const [editingCatName, setEditingCatName] = useState("");
+  const [savingCategory, setSavingCategory] = useState(false);
 
   // Tracking number edits per order
   const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
@@ -403,6 +483,80 @@ export default function AdminDashboardPage() {
     notify(`Updated "${synced.name}"`);
   }
 
+  const categories: ProductCategoryOption[] =
+    settings?.productCategories && settings.productCategories.length > 0
+      ? settings.productCategories
+      : DEFAULT_PRODUCT_CATEGORIES;
+
+  const getCategoryLabel = (slug: string) =>
+    categories.find((c) => c.slug === slug)?.name || slug;
+
+  async function persistCategories(nextCategories: ProductCategoryOption[]) {
+    const baseSettings: StoreSettings = settings || DEFAULT_STORE_SETTINGS;
+    const nextSettings: StoreSettings = {
+      ...baseSettings,
+      productCategories: nextCategories,
+    };
+    await saveStoreSettings(nextSettings);
+    setSettings(nextSettings);
+  }
+
+  async function handleAddCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newCatName.trim();
+    if (!trimmed) return;
+    const baseSlug = trimmed
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "");
+    if (!baseSlug) return;
+    if (
+      categories.some(
+        (c) =>
+          c.slug === baseSlug || c.name.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      notify(`Category "${trimmed}" already exists`);
+      return;
+    }
+    setSavingCategory(true);
+    try {
+      const next = [...categories, { slug: baseSlug, name: trimmed }];
+      await persistCategories(next);
+      setNewCatName("");
+      setNewCategory(baseSlug);
+      notify(`Category "${trimmed}" added`);
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+
+  async function handleSaveEditCategory(slug: string) {
+    const trimmed = editingCatName.trim();
+    if (!trimmed) return;
+    if (
+      categories.some(
+        (c) =>
+          c.slug !== slug && c.name.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      notify(`Category "${trimmed}" already exists`);
+      return;
+    }
+    setSavingCategory(true);
+    try {
+      const next = categories.map((c) =>
+        c.slug === slug ? { ...c, name: trimmed } : c
+      );
+      await persistCategories(next);
+      setEditingCatSlug(null);
+      setEditingCatName("");
+      notify(`Category updated to "${trimmed}"`);
+    } finally {
+      setSavingCategory(false);
+    }
+  }
+
   async function handleConfirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
@@ -411,6 +565,17 @@ export default function AdminDashboardPage() {
         await removeProduct(pendingDelete.id);
         setProducts((prev) => prev.filter((p) => p.id !== pendingDelete.id));
         notify(`Deleted product "${pendingDelete.label}"`);
+      } else if (pendingDelete.type === "category") {
+        const next = categories.filter((c) => c.slug !== pendingDelete.id);
+        if (next.length === 0) {
+          notify("At least one category is required.");
+        } else {
+          await persistCategories(next);
+          if (newCategory === pendingDelete.id) {
+            setNewCategory(next[0].slug);
+          }
+          notify(`Deleted category "${pendingDelete.label}"`);
+        }
       } else {
         await deleteCoupon(pendingDelete.id);
         setCoupons((prev) => prev.filter((c) => c.id !== pendingDelete.id));
@@ -687,15 +852,28 @@ export default function AdminDashboardPage() {
                     placeholder="MRP / Compare Price (optional)"
                     className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
                   />
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  >
-                    <option value="t-shirts">Heavyweight T-Shirts</option>
-                    <option value="oversized">Oversized Tees</option>
-                    <option value="combos">Combo Packs</option>
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={newCategory}
+                      onChange={(e) => setNewCategory(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 border border-neutral-300 rounded-md text-sm"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat.slug} value={cat.slug}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setCategoryModalOpen(true)}
+                      title="Add, edit, or delete categories"
+                      className="px-2.5 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0 inline-flex items-center gap-1"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      Manage
+                    </button>
+                  </div>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="color"
@@ -875,7 +1053,7 @@ export default function AdminDashboardPage() {
                             </span>
                           </td>
                           <td className="px-4 py-3 text-neutral-600">
-                            {p.category}
+                            {getCategoryLabel(p.category)}
                           </td>
                           <td className="px-4 py-3">{formatPrice(p.price)}</td>
                           <td className="px-4 py-3">{totalStock} units</td>
@@ -1320,6 +1498,41 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <label className="block text-xs text-neutral-500 mb-1">
+                Category
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={editingProduct.category}
+                  onChange={(e) =>
+                    setEditingProduct({
+                      ...editingProduct,
+                      category: e.target.value,
+                    })
+                  }
+                  className="flex-1 px-3 py-2 border rounded-md text-sm"
+                >
+                  {!categories.some((c) => c.slug === editingProduct.category) && (
+                    <option value={editingProduct.category}>
+                      {editingProduct.category}
+                    </option>
+                  )}
+                  {categories.map((cat) => (
+                    <option key={cat.slug} value={cat.slug}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setCategoryModalOpen(true)}
+                  className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
+                >
+                  Manage
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-neutral-500 mb-1">
                 Description
               </label>
               <textarea
@@ -1620,9 +1833,150 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {/* Manage Categories Modal */}
+      {categoryModalOpen && (
+        <div className="fixed inset-0 z-[55] flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => {
+              setCategoryModalOpen(false);
+              setEditingCatSlug(null);
+            }}
+          />
+          <div className="relative w-full max-w-md rounded-xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="font-semibold text-base text-neutral-900">
+                  Manage Product Categories
+                </h3>
+                <p className="text-xs text-neutral-500">
+                  Add, rename, or delete categories across Admin &amp; Shop.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryModalOpen(false);
+                  setEditingCatSlug(null);
+                }}
+                className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddCategory} className="flex items-center gap-2">
+              <input
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="New category name (e.g. Polo Tees)"
+                className="flex-1 px-3 py-2 border border-neutral-300 rounded-md text-sm"
+              />
+              <button
+                type="submit"
+                disabled={savingCategory || !newCatName.trim()}
+                className="px-3.5 py-2 bg-[#211A16] text-white text-xs uppercase tracking-wider rounded-md cursor-pointer hover:bg-neutral-800 disabled:opacity-50 shrink-0"
+              >
+                + Add
+              </button>
+            </form>
+
+            <div className="divide-y divide-neutral-100 border border-neutral-200 rounded-lg max-h-[50vh] overflow-y-auto">
+              {categories.map((cat) => {
+                const isEditing = editingCatSlug === cat.slug;
+                return (
+                  <div
+                    key={cat.slug}
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                  >
+                    {isEditing ? (
+                      <div className="flex-1 flex items-center gap-2">
+                        <input
+                          value={editingCatName}
+                          onChange={(e) => setEditingCatName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSaveEditCategory(cat.slug);
+                            } else if (e.key === "Escape") {
+                              setEditingCatSlug(null);
+                            }
+                          }}
+                          autoFocus
+                          className="flex-1 px-2.5 py-1 border border-neutral-300 rounded text-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingCategory || !editingCatName.trim()}
+                          onClick={() => handleSaveEditCategory(cat.slug)}
+                          className="px-2.5 py-1 bg-[#211A16] text-white text-xs rounded cursor-pointer hover:bg-neutral-800 disabled:opacity-50"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingCatSlug(null)}
+                          className="px-2 py-1 border border-neutral-300 text-xs rounded cursor-pointer hover:bg-neutral-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-neutral-900 truncate">
+                            {cat.name}
+                          </p>
+                          <p className="text-[11px] text-neutral-400 font-mono">
+                            {cat.slug}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCatSlug(cat.slug);
+                              setEditingCatName(cat.name);
+                            }}
+                            aria-label={`Edit ${cat.name}`}
+                            className="p-1.5 text-neutral-600 hover:text-black cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={categories.length <= 1}
+                            onClick={() =>
+                              setPendingDelete({
+                                type: "category",
+                                id: cat.slug,
+                                label: cat.name,
+                              })
+                            }
+                            aria-label={`Delete ${cat.name}`}
+                            title={
+                              categories.length <= 1
+                                ? "At least one category is required"
+                                : `Delete ${cat.name}`
+                            }
+                            className="p-1.5 text-red-600 hover:text-red-800 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Global Admin Delete Confirmation Modal */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-black/55"
             onClick={() => !deleting && setPendingDelete(null)}

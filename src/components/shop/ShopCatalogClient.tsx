@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import type { Product, TeeSize } from "@/types/ecommerce";
 import { ProductCard } from "@/components/products/ProductCard";
 import { useStore } from "@/context/StoreContext";
+import { DEFAULT_PRODUCT_CATEGORIES } from "@/data/seed";
 
 interface ShopCatalogClientProps {
   products: Product[];
@@ -22,8 +23,18 @@ export function ShopCatalogClient({
   title = "ALL T-SHIRTS",
   description = "Heavyweight 240–260 GSM combed cotton tees crafted with WildBeaver's untamed monochrome spirit.",
 }: ShopCatalogClientProps) {
-  const { products: liveProducts } = useStore();
+  const { products: liveProducts, settings } = useStore();
   const products = liveProducts.length > 0 ? liveProducts : initialProducts;
+  const categoryOptions = useMemo(() => {
+    const list =
+      settings.productCategories && settings.productCategories.length > 0
+        ? settings.productCategories
+        : DEFAULT_PRODUCT_CATEGORIES;
+    return [
+      { id: "all", label: "All" },
+      ...list.map((c) => ({ id: c.slug, label: c.name })),
+    ];
+  }, [settings.productCategories]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(initialCategory);
   const [selectedSize, setSelectedSize] = useState<TeeSize | "ALL">("ALL");
@@ -90,12 +101,7 @@ export function ShopCatalogClient({
         <div className="mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-[#E5DDD3]">
           {/* Category Pills */}
           <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: "all", label: "All" },
-              { id: "t-shirts", label: "Heavyweight Tees" },
-              { id: "oversized", label: "Oversized" },
-              { id: "combos", label: "Combo Packs" },
-            ].map((cat) => (
+            {categoryOptions.map((cat) => (
               <button
                 key={cat.id}
                 type="button"

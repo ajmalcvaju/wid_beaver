@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { SITE_CONFIG } from "@/config/site";
 import { useStore } from "@/context/StoreContext";
+import { getOptimizedCloudinaryVideoUrl } from "@/lib/cloudinary/upload";
 
 interface HeroSectionProps {
   mp4Src?: string;
@@ -17,8 +18,10 @@ interface HeroSectionProps {
 
 export function HeroSection(props: HeroSectionProps) {
   const { settings } = useStore();
-  const mp4Src = props.mp4Src ?? settings.heroVideoMp4 ?? SITE_CONFIG.heroVideo.mp4Src;
-  const webmSrc = props.webmSrc ?? settings.heroVideoWebm ?? SITE_CONFIG.heroVideo.webmSrc;
+  const rawMp4Src = props.mp4Src ?? settings.heroVideoMp4 ?? SITE_CONFIG.heroVideo.mp4Src;
+  const rawWebmSrc = props.webmSrc ?? settings.heroVideoWebm ?? SITE_CONFIG.heroVideo.webmSrc;
+  const mp4Src = getOptimizedCloudinaryVideoUrl(rawMp4Src);
+  const webmSrc = getOptimizedCloudinaryVideoUrl(rawWebmSrc);
   const posterSrc = props.posterSrc ?? settings.heroPoster ?? SITE_CONFIG.heroVideo.posterSrc;
   const headlineLine1 =
     props.headlineLine1 ?? settings.heroHeadlineLine1 ?? SITE_CONFIG.heroVideo.headlineLine1;
@@ -51,6 +54,7 @@ export function HeroSection(props: HeroSectionProps) {
         alt="WildBeaver heavyweight rugged outdoor T-shirts"
         fill
         priority
+        quality={82}
         sizes="100vw"
         className="object-cover object-center"
       />
@@ -63,7 +67,7 @@ export function HeroSection(props: HeroSectionProps) {
           muted
           loop
           playsInline
-          preload="auto"
+          preload="metadata"
           poster={posterSrc}
           onError={() => setVideoFailed(true)}
           className="absolute inset-0 w-full h-full object-cover object-[76%_center] md:object-center"

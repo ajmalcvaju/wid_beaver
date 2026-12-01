@@ -5,8 +5,7 @@ import { StoreProvider } from "@/context/StoreContext";
 import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
-import { CartDrawer } from "@/components/cart/CartDrawer";
-import { SearchModal } from "@/components/layout/SearchModal";
+import { GlobalOverlays } from "@/components/layout/GlobalOverlays";
 import { GlobalRouteBanners } from "@/components/banners/GlobalRouteBanners";
 import {
   buildMetadata,
@@ -41,6 +40,20 @@ export default function RootLayout({
 
   return (
     <html lang="en" className={`${playfair.variable} ${inter.variable}`}>
+      <head>
+        <link
+          rel="preconnect"
+          href="https://res.cloudinary.com"
+          crossOrigin="anonymous"
+        />
+        <link rel="dns-prefetch" href="https://res.cloudinary.com" />
+        <link
+          rel="preconnect"
+          href="https://firestore.googleapis.com"
+          crossOrigin="anonymous"
+        />
+        <link rel="dns-prefetch" href="https://firestore.googleapis.com" />
+      </head>
       <body className="min-h-screen flex flex-col bg-[#F8F5F0] text-[#211A16] antialiased">
         <script
           type="application/ld+json"
@@ -60,8 +73,7 @@ export default function RootLayout({
             <GlobalRouteBanners position="bottom" />
           </main>
           <Footer />
-          <CartDrawer />
-          <SearchModal />
+          <GlobalOverlays />
         </StoreProvider>
       </body>
     </html>

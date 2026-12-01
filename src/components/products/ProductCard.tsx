@@ -21,7 +21,10 @@ interface ProductCardProps {
  * dark espresso QUICK ADD hover bar at the bottom of the image,
  * centered serif title, uppercase micro-subtitle, and price.
  */
-export function ProductCard({ product, priority = false }: ProductCardProps) {
+export const ProductCard = React.memo(function ProductCard({
+  product,
+  priority = false,
+}: ProductCardProps) {
   const { addToCart } = useStore();
   const productHref = STATIC_SLUGS.has(product.slug)
     ? `/products/${product.slug}`
@@ -39,6 +42,7 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
             alt={`${product.name} — ${product.subtitle}`}
             fill
             priority={priority}
+            quality={80}
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 20vw"
             className="object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
           />
@@ -70,4 +74,4 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
       </Link>
     </article>
   );
-}
+});

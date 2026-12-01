@@ -1,6 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+} from "react";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -373,45 +380,85 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   }, []);
 
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const cartSubtotal = cart.reduce(
-    (sum, item) => sum + item.price * item.quantity,
-    0
+  const openCart = useCallback(() => setIsCartOpen(true), []);
+  const closeCart = useCallback(() => setIsCartOpen(false), []);
+  const openSearch = useCallback(() => setIsSearchOpen(true), []);
+  const closeSearch = useCallback(() => setIsSearchOpen(false), []);
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.price * item.quantity, 0),
+    [cart]
+  );
+
+  const contextValue = useMemo<StoreContextValue>(
+    () => ({
+      products,
+      banners,
+      coupons,
+      settings,
+      refreshCoupons,
+      cart,
+      cartCount,
+      cartSubtotal,
+      wishlist,
+      isCartOpen,
+      isSearchOpen,
+      user,
+      authLoading,
+      openCart,
+      closeCart,
+      openSearch,
+      closeSearch,
+      addToCart,
+      removeFromCart,
+      updateQuantity,
+      clearCart,
+      toggleWishlist,
+      isWishlisted,
+      signIn,
+      signUp,
+      signInWithWhatsAppSession,
+      updateLocalUser,
+      signOut,
+    }),
+    [
+      products,
+      banners,
+      coupons,
+      settings,
+      refreshCoupons,
+      cart,
+      cartCount,
+      cartSubtotal,
+      wishlist,
+      isCartOpen,
+      isSearchOpen,
+      user,
+      authLoading,
+      openCart,
+      closeCart,
+      openSearch,
+      closeSearch,
+      addToCart,
+      removeFromCart,
+      updateQuantity,
+      clearCart,
+      toggleWishlist,
+      isWishlisted,
+      signIn,
+      signUp,
+      signInWithWhatsAppSession,
+      updateLocalUser,
+      signOut,
+    ]
   );
 
   return (
-    <StoreContext.Provider
-      value={{
-        products,
-        banners,
-        coupons,
-        settings,
-        refreshCoupons,
-        cart,
-        cartCount,
-        cartSubtotal,
-        wishlist,
-        isCartOpen,
-        isSearchOpen,
-        user,
-        authLoading,
-        openCart: () => setIsCartOpen(true),
-        closeCart: () => setIsCartOpen(false),
-        openSearch: () => setIsSearchOpen(true),
-        closeSearch: () => setIsSearchOpen(false),
-        addToCart,
-        removeFromCart,
-        updateQuantity,
-        clearCart,
-        toggleWishlist,
-        isWishlisted,
-        signIn,
-        signUp,
-        signInWithWhatsAppSession,
-        updateLocalUser,
-        signOut,
-      }}
-    >
+    <StoreContext.Provider value={contextValue}>
       {children}
     </StoreContext.Provider>
   );

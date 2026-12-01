@@ -85,6 +85,7 @@ export function CommunitySection() {
                 src={communityMedia.image}
                 alt={communityMedia.alt}
                 fill
+                quality={80}
                 sizes="(max-width: 1024px) 100vw, 55vw"
                 className="object-cover object-center"
               />

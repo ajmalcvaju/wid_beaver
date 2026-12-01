@@ -469,6 +469,12 @@ export const SEED_REVIEWS: Review[] = [
   },
 ];
 
+export const DEFAULT_PRODUCT_CATEGORIES = [
+  { slug: "t-shirts", name: "Heavyweight T-Shirts" },
+  { slug: "oversized", name: "Oversized Tees" },
+  { slug: "combos", name: "Combo Packs" },
+];
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroVideoMp4: "/videos/hero-video.mp4",
   heroVideoWebm: "/videos/hero-video.webm",
@@ -477,6 +483,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroHeadlineLine2: "LIVE FREE.",
   heroSubtitle: "Rugged Outdoor Tees. Untamed Spirit.",
   announcementText: "FREE SHIPPING ON ALL ORDERS IN INDIA",
+  productCategories: DEFAULT_PRODUCT_CATEGORIES,
   codEnabled: true,
   freeShippingThreshold: 0,
   flatShippingRate: 0,

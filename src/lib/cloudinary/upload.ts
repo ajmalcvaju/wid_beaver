@@ -22,10 +22,24 @@ interface SignedUploadResponse {
 
 /** Generate optimized Cloudinary image URL (f_auto,q_auto) */
 export function getOptimizedCloudinaryImageUrl(url: string, width = 800): string {
-  if (!url.includes("res.cloudinary.com") || !url.includes("/upload/")) {
+  if (!url || !url.includes("res.cloudinary.com") || !url.includes("/upload/")) {
+    return url;
+  }
+  if (url.includes("/upload/f_auto")) {
     return url;
   }
   return url.replace("/upload/", `/upload/f_auto,q_auto,w_${width}/`);
+}
+
+/** Generate optimized Cloudinary video URL (q_auto,f_auto) */
+export function getOptimizedCloudinaryVideoUrl(url: string): string {
+  if (!url || !url.includes("res.cloudinary.com") || !url.includes("/upload/")) {
+    return url;
+  }
+  if (url.includes("/upload/f_auto") || url.includes("/upload/q_auto")) {
+    return url;
+  }
+  return url.replace("/upload/", "/upload/f_auto,q_auto/");
 }
 
 /** Generate Cloudinary video thumbnail JPG from secure video URL */

@@ -281,6 +281,11 @@ export interface WhatsAppNotificationSettings {
   notifyRefundProcessed: boolean;
 }
 
+export interface ProductCategoryOption {
+  slug: string;
+  name: string;
+}
+
 export interface StoreSettings {
   heroVideoMp4: string;
   heroVideoWebm: string;
@@ -289,6 +294,7 @@ export interface StoreSettings {
   heroHeadlineLine2: string;
   heroSubtitle: string;
   announcementText: string;
+  productCategories?: ProductCategoryOption[];
   codEnabled: boolean;
   codCharge?: number;
   freeShippingThreshold: number;
