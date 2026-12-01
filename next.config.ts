@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   compress: true,
   poweredByHeader: false,
+  serverExternalPackages: ["firebase-admin"],
   experimental: {
     optimizePackageImports: ["lucide-react"],
   },

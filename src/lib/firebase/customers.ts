@@ -139,7 +139,7 @@ export async function requestWhatsAppOtpClient(params: {
 
   if (isFirebaseConfigured) {
     const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-    const res = await fetch("/api/auth/whatsapp-otp", {
+    const res = await fetch("/api/auth/whatsapp-otp/", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -153,15 +153,24 @@ export async function requestWhatsAppOtpClient(params: {
         profile: params.profile,
       }),
     });
-    const data = (await res.json()) as {
+    const rawText = await res.text();
+    let data: {
       sent?: boolean;
       normalizedPhone?: string;
       expiresInSec?: number;
       resendCooldownSec?: number;
       error?: string;
-    };
+    } = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
     if (!res.ok) {
-      throw new Error(data.error || "Failed to send WhatsApp OTP.");
+      throw new Error(
+        data.error ||
+          `Server error (${res.status}) while sending WhatsApp OTP. Please try again.`
+      );
     }
     return {
       sent: Boolean(data.sent),
@@ -253,7 +262,7 @@ export async function verifyWhatsAppOtpClient(params: {
 
   if (isFirebaseConfigured) {
     const idToken = auth?.currentUser ? await auth.currentUser.getIdToken() : "";
-    const res = await fetch("/api/auth/whatsapp-otp", {
+    const res = await fetch("/api/auth/whatsapp-otp/", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -269,14 +278,23 @@ export async function verifyWhatsAppOtpClient(params: {
         email: params.profile?.email,
       }),
     });
-    const data = (await res.json()) as {
+    const rawText = await res.text();
+    let data: {
       verified?: boolean;
       customToken?: string;
       profile?: UserProfile;
       error?: string;
-    };
+    } = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
     if (!res.ok) {
-      throw new Error(data.error || "OTP verification failed.");
+      throw new Error(
+        data.error ||
+          `Server error (${res.status}) while verifying OTP. Please try again.`
+      );
     }
     return {
       verified: Boolean(data.verified),
