@@ -14,6 +14,63 @@ import { trackCommerceEvent } from "@/lib/analytics/tracker";
 import { formatPrice } from "@/lib/format";
 import type { Order, ServiceabilityResult } from "@/types/ecommerce";
 
+interface RazorpaySuccessResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (
+    event: string,
+    handler: (resp: { error?: { description?: string } }) => void
+  ) => void;
+}
+
+interface RazorpayOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: { name?: string; email?: string; contact?: string };
+  notes?: Record<string, string>;
+  theme?: { color?: string };
+  handler: (response: RazorpaySuccessResponse) => void;
+  modal?: { ondismiss?: () => void };
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => RazorpayInstance;
+  }
+}
+
+function loadRazorpayCheckoutScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(false);
+    if (window.Razorpay) return resolve(true);
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), {
+        once: true,
+      });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function CheckoutPage() {
   const { cart, cartSubtotal, clearCart, user, coupons, settings } = useStore();
   const [fullName, setFullName] = useState(user?.displayName || "");
@@ -123,49 +180,188 @@ export default function CheckoutPage() {
 
     setSubmitting(true);
     try {
-      const { order } = await placeServerVerifiedOrder({
-        items: cart,
-        shippingAddress: {
-          fullName,
-          email: email.trim(),
-          phone,
-          line1,
-          line2,
-          city,
-          state: stateName,
-          postalCode: cleanPin,
-          addressType,
-          country: "India",
-        },
-        paymentMethod,
-        couponCode: appliedCode || undefined,
-        discount,
-        shippingCost,
-        codCharge,
-        userId: user?.uid || "guest",
-        settings,
-        idempotencyKey,
-      });
+      const finalizeOrder = async (razorpayMeta?: RazorpaySuccessResponse) => {
+        const { order } = await placeServerVerifiedOrder({
+          items: cart,
+          shippingAddress: {
+            fullName,
+            email: email.trim(),
+            phone,
+            line1,
+            line2,
+            city,
+            state: stateName,
+            postalCode: cleanPin,
+            addressType,
+            country: "India",
+          },
+          paymentMethod,
+          couponCode: appliedCode || undefined,
+          discount,
+          shippingCost,
+          codCharge,
+          userId: user?.uid || "guest",
+          settings,
+          idempotencyKey,
+        });
 
-      trackCommerceEvent(
-        "purchase",
-        {
-          transaction_id: order.orderNumber,
-          currency: "INR",
-          value: order.total,
-          coupon: order.couponCode || undefined,
-          items: order.items.map((i) => ({
-            item_id: i.sku,
-            item_name: i.name,
-            price: i.price,
-            quantity: i.quantity,
-          })),
-        },
-        `purchase_${order.id}`
-      );
+        // Sync verified Razorpay transaction IDs onto the created Firestore order
+        if (razorpayMeta) {
+          await fetch("/api/payments/razorpay/verify/", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...razorpayMeta,
+              orderId: order.id,
+            }),
+          }).catch(() => {});
+        }
 
-      clearCart();
-      setConfirmedOrder(order);
+        trackCommerceEvent(
+          "purchase",
+          {
+            transaction_id: order.orderNumber,
+            currency: "INR",
+            value: order.total,
+            coupon: order.couponCode || undefined,
+            items: order.items.map((i) => ({
+              item_id: i.sku,
+              item_name: i.name,
+              price: i.price,
+              quantity: i.quantity,
+            })),
+          },
+          `purchase_${order.id}`
+        );
+
+        clearCart();
+        setConfirmedOrder(order);
+      };
+
+      if (paymentMethod === "online") {
+        // 1. Create server-side Razorpay Order
+        const createRes = await fetch("/api/payments/razorpay/create-order/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amount: total,
+            receipt: idempotencyKey,
+            notes: {
+              customerName: fullName,
+              phone,
+              pinCode: cleanPin,
+            },
+          }),
+        });
+        const createRaw = await createRes.text();
+        let createData: {
+          razorpayOrderId?: string;
+          amount?: number;
+          currency?: string;
+          keyId?: string;
+          error?: string;
+        } = {};
+        try {
+          createData = createRaw ? JSON.parse(createRaw) : {};
+        } catch {
+          createData = {};
+        }
+        if (!createRes.ok || !createData.razorpayOrderId || !createData.keyId) {
+          throw new Error(
+            createData.error || "Unable to start Razorpay payment. Please try again."
+          );
+        }
+
+        // 2. Load Razorpay Checkout script on demand
+        const loaded = await loadRazorpayCheckoutScript();
+        if (!loaded || !window.Razorpay) {
+          throw new Error(
+            "Could not load Razorpay Checkout. Please check your internet connection and try again."
+          );
+        }
+
+        // 3. Open Razorpay Checkout modal and await verified payment
+        const paymentResult = await new Promise<RazorpaySuccessResponse>(
+          (resolve, reject) => {
+            let settled = false;
+            const rzp = new window.Razorpay!({
+              key: createData.keyId!,
+              amount: createData.amount || Math.round(total * 100),
+              currency: createData.currency || "INR",
+              name: "WildBeaver",
+              description: `WildBeaver Order (${cart.length} item${cart.length > 1 ? "s" : ""})`,
+              order_id: createData.razorpayOrderId!,
+              prefill: {
+                name: fullName,
+                email: email.trim() || undefined,
+                contact: phone.replace(/\s+/g, ""),
+              },
+              notes: {
+                store: "wildbeaver.in",
+                pinCode: cleanPin,
+              },
+              theme: { color: "#211A16" },
+              handler: (response) => {
+                if (!settled) {
+                  settled = true;
+                  resolve(response);
+                }
+              },
+              modal: {
+                ondismiss: () => {
+                  if (!settled) {
+                    settled = true;
+                    reject(
+                      new Error(
+                        "Payment was cancelled. You can retry online payment or choose Cash on Delivery."
+                      )
+                    );
+                  }
+                },
+              },
+            });
+
+            rzp.on("payment.failed", (resp) => {
+              if (!settled) {
+                settled = true;
+                reject(
+                  new Error(
+                    resp.error?.description ||
+                      "Payment failed. Please try another UPI/Card or Cash on Delivery."
+                  )
+                );
+              }
+            });
+
+            rzp.open();
+          }
+        );
+
+        // 4. Cryptographically verify Razorpay signature on the server
+        const verifyRes = await fetch("/api/payments/razorpay/verify/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(paymentResult),
+        });
+        const verifyRaw = await verifyRes.text();
+        let verifyData: { verified?: boolean; error?: string } = {};
+        try {
+          verifyData = verifyRaw ? JSON.parse(verifyRaw) : {};
+        } catch {
+          verifyData = {};
+        }
+        if (!verifyRes.ok || !verifyData.verified) {
+          throw new Error(
+            verifyData.error ||
+              "Payment verification failed. If money was deducted, contact support@wildbeaver.in."
+          );
+        }
+
+        await finalizeOrder(paymentResult);
+        return;
+      }
+
+      await finalizeOrder();
     } catch (err) {
       setCheckoutError(
         (err as Error).message || "Unable to place order. Please review your details and try again."
@@ -457,10 +653,10 @@ export default function CheckoutPage() {
                   />
                   <div>
                     <p className="text-[13px] font-medium text-[#211A16]">
-                      UPI / Cards / NetBanking (Razorpay / Stripe Ready)
+                      UPI / Cards / NetBanking (Razorpay)
                     </p>
                     <p className="text-[11.5px] text-[#6B5F56]">
-                      Instant encrypted payment gateway integration ready.
+                      Pay securely via UPI, Credit/Debit Cards, or NetBanking powered by Razorpay.
                     </p>
                   </div>
                 </label>
