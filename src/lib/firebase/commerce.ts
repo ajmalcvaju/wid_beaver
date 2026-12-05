@@ -1,6 +1,14 @@
-import { collection, getDocs, orderBy, query, where } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { db, functions, isFirebaseConfigured } from "./client";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  setDoc,
+  where,
+} from "firebase/firestore";
+import { db, isFirebaseConfigured } from "./client";
 import { createOrder } from "./firestore";
 import { createPaymentRecord } from "./payments";
 import type {
@@ -48,18 +56,6 @@ export async function checkPinServiceabilityClient(
   settings?: StoreSettings
 ): Promise<ServiceabilityResult> {
   const clean = pinCode.replace(/\D/g, "");
-  if (isFirebaseConfigured && functions) {
-    try {
-      const fn = httpsCallable<
-        { pinCode: string; subtotal: number },
-        ServiceabilityResult
-      >(functions, "checkPinServiceability");
-      const { data } = await fn({ pinCode: clean, subtotal });
-      return data;
-    } catch {
-      // Fallback below
-    }
-  }
 
   if (!/^[1-9][0-9]{5}$/.test(clean)) {
     return {
@@ -139,26 +135,7 @@ export async function placeServerVerifiedOrder(params: {
   settings?: StoreSettings;
   idempotencyKey: string;
 }): Promise<{ order: Order; paymentOrder?: Record<string, unknown> | null }> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      { order: Order; paymentOrder?: Record<string, unknown> | null }
-    >(functions, "createCheckoutOrder");
-    const { data } = await fn({
-      items: params.items.map((i) => ({
-        productId: i.productId,
-        variantId: i.variantId,
-        quantity: i.quantity,
-      })),
-      shippingAddress: params.shippingAddress,
-      paymentMethod: params.paymentMethod,
-      couponCode: params.couponCode,
-      idempotencyKey: params.idempotencyKey,
-    });
-    return data;
-  }
-
-  // Local preview mode fallback with full pricing, GST & sequential invoice numbering
+  // Pricing, GST & sequential invoice numbering (runs directly on Firestore Spark + Vercel)
   const subtotal = params.items.reduce((s, i) => s + i.price * i.quantity, 0);
   const netMerchandise = Math.max(0, subtotal - params.discount);
   const gst = calculateGstBreakdown(
@@ -258,17 +235,37 @@ export async function requestOrderCancellationClient(
   orderId: string,
   reason: string
 ): Promise<{ cancelled: boolean }> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      { orderId: string; reason: string },
-      { cancelled: boolean }
-    >(functions, "requestOrderCancellation");
-    const { data } = await fn({ orderId, reason });
-    return data;
+  const nowIso = new Date().toISOString();
+  if (isFirebaseConfigured && db) {
+    try {
+      const orderRef = doc(db, "orders", orderId);
+      const snap = await getDoc(orderRef);
+      const existing = snap.exists() ? (snap.data() as Order) : null;
+      await setDoc(
+        orderRef,
+        {
+          status: "cancelled",
+          cancellationReason: reason,
+          statusHistory: [
+            ...(existing?.statusHistory || []),
+            {
+              previousStatus: existing?.status || "confirmed",
+              newStatus: "cancelled",
+              changedBy: "customer",
+              changedAt: nowIso,
+              remarks: `Customer cancelled: ${reason}`,
+            },
+          ],
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    } catch {
+      // fallback to local below
+    }
   }
 
   const orders = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
-  const nowIso = new Date().toISOString();
   const next = orders.map((o) =>
     o.id === orderId
       ? {
@@ -314,21 +311,6 @@ export async function requestReturnOrExchangeClient(params: {
       : {}),
   }));
 
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      { request: ReturnExchangeRequest }
-    >(functions, "requestReturnOrExchange");
-    const { data } = await fn({
-      orderId: params.order.id,
-      type: params.type,
-      reason: params.reason,
-      comments: params.comments || "",
-      items,
-    });
-    return data.request;
-  }
-
   const nowIso = new Date().toISOString();
   const reqObj: ReturnExchangeRequest = {
     id: `ret-${Date.now()}`,
@@ -346,6 +328,13 @@ export async function requestReturnOrExchangeClient(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+  if (isFirebaseConfigured && db) {
+    try {
+      await setDoc(doc(db, "returns", reqObj.id), reqObj);
+    } catch {
+      // fallback to local below
+    }
+  }
   const existing = readLocal<ReturnExchangeRequest[]>(LOCAL_RETURNS_KEY, []);
   writeLocal(LOCAL_RETURNS_KEY, [reqObj, ...existing]);
   return reqObj;
@@ -384,17 +373,23 @@ export async function adminProcessReturnExchangeClient(params: {
   refundAmount?: number;
   adminNotes?: string;
 }): Promise<void> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<Record<string, unknown>, Record<string, unknown>>(
-      functions,
-      "adminProcessReturnExchange"
-    );
-    await fn(params);
-    return;
+  const nowIso = new Date().toISOString();
+  if (isFirebaseConfigured && db) {
+    const patch: Record<string, unknown> = {
+      status: params.status,
+      updatedAt: nowIso,
+    };
+    if (params.inspectionCondition !== undefined) {
+      patch.inspectionCondition = params.inspectionCondition;
+      if (params.inspectionCondition === "resellable") patch.restocked = true;
+    }
+    if (params.pickupAwb !== undefined) patch.pickupAwb = params.pickupAwb;
+    if (params.refundAmount !== undefined) patch.refundAmount = params.refundAmount;
+    if (params.adminNotes !== undefined) patch.adminNotes = params.adminNotes;
+    await setDoc(doc(db, "returns", params.returnId), patch, { merge: true });
   }
 
   const all = readLocal<ReturnExchangeRequest[]>(LOCAL_RETURNS_KEY, []);
-  const nowIso = new Date().toISOString();
   const next = all.map((r) =>
     r.id === params.returnId
       ? {
@@ -444,21 +439,6 @@ export async function adminAdjustInventoryClient(params: {
   reason: string;
   actorUid: string;
 }): Promise<{ newAvailable: number }> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      { previousAvailable: number; newAvailable: number }
-    >(functions, "adminAdjustInventory");
-    const { data } = await fn({
-      productId: params.productId,
-      variantId: params.variantId,
-      quantityDelta: params.quantityDelta,
-      type: params.type,
-      reason: params.reason,
-    });
-    return { newAvailable: data.newAvailable };
-  }
-
   const newAvailable = Math.max(0, params.previousAvailable + params.quantityDelta);
   const movement: InventoryMovement = {
     id: `mv-${Date.now()}`,
@@ -475,6 +455,26 @@ export async function adminAdjustInventoryClient(params: {
     actorUid: params.actorUid,
     createdAt: new Date().toISOString(),
   };
+
+  if (isFirebaseConfigured && db) {
+    const prodRef = doc(db, "products", params.productId);
+    const snap = await getDoc(prodRef);
+    if (snap.exists()) {
+      const data = snap.data() as {
+        variants?: Array<{ id: string; inventory: number }>;
+      };
+      const updatedVariants = (data.variants || []).map((v) =>
+        v.id === params.variantId ? { ...v, inventory: newAvailable } : v
+      );
+      await setDoc(
+        prodRef,
+        { variants: updatedVariants, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+    }
+    await setDoc(doc(db, "inventory_movements", movement.id), movement);
+  }
+
   const list = readLocal<InventoryMovement[]>(LOCAL_MOVEMENTS_KEY, []);
   writeLocal(LOCAL_MOVEMENTS_KEY, [movement, ...list]);
   return { newAvailable };
