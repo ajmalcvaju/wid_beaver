@@ -49,6 +49,11 @@ function writeLocal<T>(key: string, value: T) {
   }
 }
 
+/** Recursively strip `undefined` keys so Firestore setDoc() never throws */
+function stripUndefined<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 /** Validate 6-digit Indian PIN code, COD availability, shipping rate & ETA */
 export async function checkPinServiceabilityClient(
   pinCode: string,
@@ -204,30 +209,33 @@ export async function placeServerVerifiedOrder(params: {
     updatedAt: now,
   };
 
-  await createOrder(newOrder);
-  await createPaymentRecord({
-    id: `pay-${Date.now()}`,
-    paymentId: `pay-${Date.now()}`,
-    orderId,
-    orderNumber,
-    customerId: params.userId || "guest",
-    customerName: params.shippingAddress.fullName,
-    customerPhone: params.shippingAddress.phone,
-    transactionId: txnId,
-    gatewayReference: txnId,
-    paymentMethod: params.paymentMethod,
-    paymentGateway: newOrder.paymentGateway || "Cash on Delivery",
-    amount: total,
-    amountPaid: 0,
-    refundAmount: 0,
-    currency: "INR",
-    paymentStatus: "pending",
-    paymentDate: now,
-    createdAt: now,
-    updatedAt: now,
-  });
+  const cleanOrder = stripUndefined(newOrder);
+  await createOrder(cleanOrder);
+  await createPaymentRecord(
+    stripUndefined({
+      id: `pay-${Date.now()}`,
+      paymentId: `pay-${Date.now()}`,
+      orderId,
+      orderNumber,
+      customerId: params.userId || "guest",
+      customerName: params.shippingAddress.fullName,
+      customerPhone: params.shippingAddress.phone,
+      transactionId: txnId,
+      gatewayReference: txnId,
+      paymentMethod: params.paymentMethod,
+      paymentGateway: newOrder.paymentGateway || "Cash on Delivery",
+      amount: total,
+      amountPaid: 0,
+      refundAmount: 0,
+      currency: "INR",
+      paymentStatus: "pending",
+      paymentDate: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
-  return { order: newOrder, paymentOrder: null };
+  return { order: cleanOrder, paymentOrder: null };
 }
 
 /** Customer: Request Order Cancellation */
@@ -328,16 +336,17 @@ export async function requestReturnOrExchangeClient(params: {
     createdAt: nowIso,
     updatedAt: nowIso,
   };
+  const cleanReq = stripUndefined(reqObj);
   if (isFirebaseConfigured && db) {
     try {
-      await setDoc(doc(db, "returns", reqObj.id), reqObj);
+      await setDoc(doc(db, "returns", cleanReq.id), cleanReq);
     } catch {
       // fallback to local below
     }
   }
   const existing = readLocal<ReturnExchangeRequest[]>(LOCAL_RETURNS_KEY, []);
-  writeLocal(LOCAL_RETURNS_KEY, [reqObj, ...existing]);
-  return reqObj;
+  writeLocal(LOCAL_RETURNS_KEY, [cleanReq, ...existing]);
+  return cleanReq;
 }
 
 export async function fetchReturnsClient(
