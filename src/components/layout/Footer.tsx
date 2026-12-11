@@ -244,13 +244,13 @@ export function Footer() {
           </div>
           <div className="flex items-center gap-6">
             <Link
-              href="/faq#privacy"
+              href="/privacy-policy"
               className="hover:text-[#F8F5F0] transition-colors"
             >
               Privacy Policy
             </Link>
             <Link
-              href="/faq#terms"
+              href="/terms"
               className="hover:text-[#F8F5F0] transition-colors"
             >
               Terms &amp; Conditions
