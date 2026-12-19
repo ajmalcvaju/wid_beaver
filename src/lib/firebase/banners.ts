@@ -90,6 +90,24 @@ export async function uploadBannerImage(file: File): Promise<string> {
   });
 }
 
+/** Upload banner image or video (MP4 / WebM / MOV) */
+export async function uploadBannerMedia(
+  file: File,
+  mediaType: "image" | "video"
+): Promise<string> {
+  if (mediaType === "image") {
+    return uploadBannerImage(file);
+  }
+  const maxBytes = 50 * 1024 * 1024; // 50 MB
+  if (file.size > maxBytes) {
+    throw new Error("Video file is too large (max 50 MB).");
+  }
+  if (!file.type.startsWith("video/")) {
+    throw new Error("Please select a valid MP4, WebM, or MOV video file.");
+  }
+  return uploadMediaAsset(file, "videos");
+}
+
 /** GET All Banners */
 export async function getAllBanners(): Promise<Banner[]> {
   if (isFirebaseConfigured && db) {
@@ -120,17 +138,21 @@ export async function getBannerById(id: string): Promise<Banner | null> {
   return readLocalBanners().find((b) => b.id === id) ?? null;
 }
 
+function stripUndefined<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
+
 /** CREATE Banner */
 export async function createBanner(
   input: Omit<Banner, "id" | "createdAt" | "updatedAt">
 ): Promise<Banner> {
   const now = new Date().toISOString();
-  const banner: Banner = {
+  const banner: Banner = stripUndefined({
     ...input,
     id: `bnr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
     updatedAt: now,
-  };
+  });
 
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, "banners", banner.id), banner);
@@ -142,10 +164,10 @@ export async function createBanner(
 
 /** UPDATE Banner */
 export async function updateBanner(banner: Banner): Promise<Banner> {
-  const updated: Banner = {
+  const updated: Banner = stripUndefined({
     ...banner,
     updatedAt: new Date().toISOString(),
-  };
+  });
 
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, "banners", updated.id), updated, { merge: true });

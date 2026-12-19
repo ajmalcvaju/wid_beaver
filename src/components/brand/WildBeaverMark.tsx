@@ -2,6 +2,7 @@ import React from "react";
 
 interface WildBeaverMarkProps {
   variant?: "dark" | "light";
+  layout?: "horizontal" | "stacked";
   showTrademark?: boolean;
   className?: string;
 }
@@ -12,18 +13,23 @@ interface WildBeaverMarkProps {
  */
 export function WildBeaverMark({
   variant = "dark",
+  layout = "horizontal",
   showTrademark = false,
   className = "",
 }: WildBeaverMarkProps) {
+  const isStacked = layout === "stacked";
+
   return (
     <span className={`inline-flex items-center select-none ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/images/wildbeaver-logo.png"
+        src={isStacked ? "/images/wildbeaver-logo-stacked.png" : "/images/wildbeaver-logo.png"}
         alt="WILDBEAVER"
-        width={974}
-        height={199}
-        className={`h-[28px] sm:h-[36px] w-auto object-contain ${
+        width={isStacked ? 472 : 974}
+        height={isStacked ? 270 : 199}
+        className={`${
+          isStacked ? "h-[44px] sm:h-[52px]" : "h-[28px] sm:h-[36px]"
+        } w-auto object-contain ${
           variant === "light" ? "brightness-0 invert" : ""
         }`}
       />

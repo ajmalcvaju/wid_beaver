@@ -83,11 +83,11 @@ export async function checkPinServiceabilityClient(
   const eta = new Date();
   eta.setDate(eta.getDate() + estimatedDays);
 
-  const freeThreshold = settings?.freeShippingThreshold ?? 999;
-  const flatRate = settings?.flatShippingRate ?? 99;
+  const freeThreshold = settings?.freeShippingThreshold ?? 0;
+  const flatRate = settings?.flatShippingRate ?? 0;
   const codEnabled = settings?.codEnabled !== false;
   const codCharge = codEnabled ? (settings?.codCharge ?? 0) : 0;
-  const shippingCharge = subtotal >= freeThreshold ? 0 : flatRate;
+  const shippingCharge = freeThreshold <= 0 || subtotal >= freeThreshold ? 0 : flatRate;
 
   return {
     serviceable: true,

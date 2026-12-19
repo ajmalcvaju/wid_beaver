@@ -10,6 +10,10 @@ import {
   Link2,
   Eye,
   Search,
+  Video,
+  Plus,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import {
   BANNER_PAGES,
@@ -20,6 +24,8 @@ import {
   type BannerDisplayPosition,
   type BannerDisplayType,
   type BannerHeadingSize,
+  type BannerMediaSlide,
+  type BannerMediaType,
   type BannerPageType,
   type BannerProductVisibilityMode,
   type BannerStatus,
@@ -29,7 +35,7 @@ import {
   type BannerVisibilityMode,
 } from "@/types/banner";
 import type { Product } from "@/types/ecommerce";
-import { uploadBannerImage } from "@/lib/firebase/banners";
+import { uploadBannerMedia } from "@/lib/firebase/banners";
 import {
   getEffectiveBannerStatus,
   getPageLabel,
@@ -75,16 +81,30 @@ export function BannerFormModal({
 }: BannerFormModalProps) {
   const [activeTab, setActiveTab] = useState<FormTab>("media");
   const [saving, setSaving] = useState(false);
-  const [uploadingDesktop, setUploadingDesktop] = useState(false);
-  const [uploadingMobile, setUploadingMobile] = useState(false);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  // A. Basic & Media
+  // A. Basic & Media Slides (Image or Video Slider)
   const [bannerName, setBannerName] = useState(initialBanner?.bannerName || "");
   const [description, setDescription] = useState(initialBanner?.description || "");
-  const [desktopImage, setDesktopImage] = useState(initialBanner?.desktopImage || "");
-  const [mobileImage, setMobileImage] = useState(initialBanner?.mobileImage || "");
+  const [mediaSlides, setMediaSlides] = useState<BannerMediaSlide[]>(() => {
+    if (initialBanner?.mediaSlides && initialBanner.mediaSlides.length > 0) {
+      return initialBanner.mediaSlides;
+    }
+    return [
+      {
+        id: `slide-${Date.now()}`,
+        mediaType: initialBanner?.mediaType || "image",
+        desktopUrl: initialBanner?.desktopImage || "",
+        mobileUrl: initialBanner?.mobileImage || "",
+      },
+    ];
+  });
   const [altText, setAltText] = useState(initialBanner?.altText || "");
+
+  const primarySlide = mediaSlides[0];
+  const desktopImage = primarySlide?.desktopUrl || "";
+  const mobileImage = primarySlide?.mobileUrl || "";
 
   // B. Text & Style
   const [heading, setHeading] = useState(initialBanner?.heading || "");
@@ -170,46 +190,61 @@ export function BannerFormModal({
   );
 
   const previewBanner: Banner = useMemo(
-    () => ({
-      id: initialBanner?.id || "preview",
-      bannerName: bannerName || "Untitled Banner",
-      description,
-      desktopImage,
-      mobileImage: mobileImage || undefined,
-      altText: altText || bannerName || "Promotional Banner",
-      heading: heading || undefined,
-      subtitle: subtitle || undefined,
-      textAlignment,
-      textPosition,
-      textColor,
-      headingSize,
-      subtitleSize,
-      buttonStyle,
-      overlayOpacity,
-      buttonText: buttonText || undefined,
-      destinationType,
-      destinationUrl: destinationUrl || undefined,
-      destinationProductId: destinationProductId || undefined,
-      buttonTarget,
-      selectedPages,
-      visibilityMode,
-      productVisibilityMode,
-      selectedProductIds,
-      displayType,
-      displayPosition,
-      displayOrder,
-      carouselAutoSlide,
-      carouselIntervalMs: Math.max(2, carouselIntervalSec) * 1000,
-      status,
-      startDate: dateTimeLocalToIso(startLocal),
-      endDate: dateTimeLocalToIso(endLocal),
-      createdAt: initialBanner?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }),
+    () => {
+      const cleanedSlides = mediaSlides
+        .filter((s) => Boolean(s.desktopUrl.trim()))
+        .map((s) => ({
+          id: s.id,
+          mediaType: s.mediaType,
+          desktopUrl: s.desktopUrl.trim(),
+          ...(s.mobileUrl?.trim() ? { mobileUrl: s.mobileUrl.trim() } : {}),
+        }));
+      const firstValid = cleanedSlides[0];
+      return {
+        id: initialBanner?.id || "preview",
+        bannerName: bannerName || "Untitled Banner",
+        description,
+        mediaType: firstValid?.mediaType || primarySlide?.mediaType || "image",
+        desktopImage: firstValid?.desktopUrl || desktopImage,
+        mobileImage: firstValid?.mobileUrl || mobileImage || undefined,
+        mediaSlides: cleanedSlides.length > 0 ? cleanedSlides : undefined,
+        altText: altText || bannerName || "Promotional Banner",
+        heading: heading || undefined,
+        subtitle: subtitle || undefined,
+        textAlignment,
+        textPosition,
+        textColor,
+        headingSize,
+        subtitleSize,
+        buttonStyle,
+        overlayOpacity,
+        buttonText: buttonText || undefined,
+        destinationType,
+        destinationUrl: destinationUrl || undefined,
+        destinationProductId: destinationProductId || undefined,
+        buttonTarget,
+        selectedPages,
+        visibilityMode,
+        productVisibilityMode,
+        selectedProductIds,
+        displayType,
+        displayPosition,
+        displayOrder,
+        carouselAutoSlide,
+        carouselIntervalMs: Math.max(2, carouselIntervalSec) * 1000,
+        status,
+        startDate: dateTimeLocalToIso(startLocal),
+        endDate: dateTimeLocalToIso(endLocal),
+        createdAt: initialBanner?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+    },
     [
       initialBanner,
       bannerName,
       description,
+      mediaSlides,
+      primarySlide,
       desktopImage,
       mobileImage,
       altText,
@@ -266,24 +301,72 @@ export function BannerFormModal({
     (visibilityMode === "selected" && selectedPages.includes("PRODUCT_DETAILS")) ||
     (visibilityMode === "except" && !selectedPages.includes("PRODUCT_DETAILS"));
 
-  async function handleImageFile(
+  function updateSlide(
+    slideId: string,
+    patch: Partial<BannerMediaSlide>
+  ) {
+    setMediaSlides((prev) =>
+      prev.map((s) => (s.id === slideId ? { ...s, ...patch } : s))
+    );
+  }
+
+  function addSlide(mediaType: BannerMediaType = "image") {
+    setMediaSlides((prev) => [
+      ...prev,
+      {
+        id: `slide-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        mediaType,
+        desktopUrl: "",
+        mobileUrl: "",
+      },
+    ]);
+  }
+
+  function removeSlide(slideId: string) {
+    setMediaSlides((prev) => {
+      if (prev.length <= 1) {
+        return [{ ...prev[0], desktopUrl: "", mobileUrl: "" }];
+      }
+      return prev.filter((s) => s.id !== slideId);
+    });
+  }
+
+  function moveSlide(index: number, direction: -1 | 1) {
+    setMediaSlides((prev) => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  }
+
+  async function handleSlideFile(
     e: React.ChangeEvent<HTMLInputElement>,
-    target: "desktop" | "mobile"
+    slideId: string,
+    target: "desktop" | "mobile",
+    mediaType: BannerMediaType
   ) {
     const file = e.target.files?.[0];
     if (!file) return;
     setError("");
-    if (target === "desktop") setUploadingDesktop(true);
-    else setUploadingMobile(true);
+    const key = `${slideId}-${target}`;
+    setUploadingKey(key);
     try {
-      const url = await uploadBannerImage(file);
-      if (target === "desktop") setDesktopImage(url);
-      else setMobileImage(url);
+      const url = await uploadBannerMedia(file, mediaType);
+      updateSlide(
+        slideId,
+        target === "desktop" ? { desktopUrl: url } : { mobileUrl: url }
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Image upload failed.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : `${mediaType === "video" ? "Video" : "Image"} upload failed.`
+      );
     } finally {
-      if (target === "desktop") setUploadingDesktop(false);
-      else setUploadingMobile(false);
+      setUploadingKey(null);
       e.target.value = "";
     }
   }
@@ -311,9 +394,9 @@ export function BannerFormModal({
       setError("Banner Name is required.");
       return;
     }
-    if (!desktopImage.trim()) {
+    if (!mediaSlides.some((s) => Boolean(s.desktopUrl.trim()))) {
       setActiveTab("media");
-      setError("Please upload or enter a Desktop Banner Image.");
+      setError("Please upload or enter at least one Desktop Image or Video slide.");
       return;
     }
 
@@ -480,92 +563,298 @@ export function BannerFormModal({
                   />
                 </div>
 
-                {/* Desktop Image Upload */}
-                <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-neutral-800">
-                      Desktop Banner Image *
-                    </label>
-                    <span className="text-[11px] text-neutral-500">
-                      Recommended: 1920 × 650 px (max 5 MB)
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      value={desktopImage}
-                      onChange={(e) => setDesktopImage(e.target.value)}
-                      placeholder="/images/hero-poster.jpg or https://..."
-                      className="flex-1 min-w-[200px] px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs"
-                    />
-                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-neutral-300 rounded-lg text-xs font-medium cursor-pointer hover:bg-neutral-100">
-                      <Upload className="w-3.5 h-3.5" />
-                      {uploadingDesktop
-                        ? "Uploading..."
-                        : desktopImage
-                        ? "Replace"
-                        : "Upload"}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/avif"
-                        className="hidden"
-                        onChange={(e) => handleImageFile(e, "desktop")}
-                      />
-                    </label>
-                    {desktopImage && (
+                {/* Media Slides (Image or Video Slider) */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-neutral-800">
+                        Banner Media &amp; Slider ({mediaSlides.length} slide
+                        {mediaSlides.length === 1 ? "" : "s"})
+                      </p>
+                      <p className="text-[11px] text-neutral-500">
+                        Add an image or video — add 2+ slides to automatically enable a banner slider.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => setDesktopImage("")}
-                        className="p-2 text-red-600 border border-red-200 bg-white rounded-lg hover:bg-red-50 cursor-pointer"
-                        aria-label="Remove desktop image"
+                        onClick={() => addSlide("image")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-[11px] font-medium text-neutral-800 hover:bg-neutral-50 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Image Slide
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => addSlide("video")}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#211A16] text-white text-[11px] font-medium hover:bg-neutral-800 cursor-pointer"
+                      >
+                        <Video className="w-3.5 h-3.5 text-[#A98B5E]" />
+                        Add Video Slide
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                {/* Mobile Image Upload */}
-                <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-neutral-800">
-                      Mobile Banner Image (Optional)
-                    </label>
-                    <span className="text-[11px] text-neutral-500">
-                      Recommended: 768 × 900 px
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      value={mobileImage}
-                      onChange={(e) => setMobileImage(e.target.value)}
-                      placeholder="Leave empty to use desktop image on mobile"
-                      className="flex-1 min-w-[200px] px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs"
-                    />
-                    <label className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-neutral-300 rounded-lg text-xs font-medium cursor-pointer hover:bg-neutral-100">
-                      <Upload className="w-3.5 h-3.5" />
-                      {uploadingMobile
-                        ? "Uploading..."
-                        : mobileImage
-                        ? "Replace"
-                        : "Upload"}
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp,image/avif"
-                        className="hidden"
-                        onChange={(e) => handleImageFile(e, "mobile")}
-                      />
-                    </label>
-                    {mobileImage && (
-                      <button
-                        type="button"
-                        onClick={() => setMobileImage("")}
-                        className="p-2 text-red-600 border border-red-200 bg-white rounded-lg hover:bg-red-50 cursor-pointer"
-                        aria-label="Remove mobile image"
+                  {/* Prominent Auto-Slide Choice (Yes / Manual Only) when 2+ slides exist */}
+                  {mediaSlides.length > 1 && (
+                    <div className="p-3.5 rounded-xl border border-[#E7D5B4] bg-[#FAF6EE] space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#211A16]">
+                          Auto-Slide Required?
+                        </span>
+                        <div className="inline-flex rounded-lg border border-[#D8C5A0] bg-white p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setCarouselAutoSlide(true)}
+                            className={`px-3 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                              carouselAutoSlide
+                                ? "bg-[#211A16] text-white"
+                                : "text-neutral-600 hover:text-neutral-900"
+                            }`}
+                          >
+                            Yes — Auto-Slide
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCarouselAutoSlide(false)}
+                            className={`px-3 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                              !carouselAutoSlide
+                                ? "bg-[#211A16] text-white"
+                                : "text-neutral-600 hover:text-neutral-900"
+                            }`}
+                          >
+                            No — Manual Only
+                          </button>
+                        </div>
+                      </div>
+
+                      {carouselAutoSlide ? (
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#E7D5B4]/60">
+                          <span className="text-[11px] text-neutral-600">
+                            Slides change automatically every:
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={2}
+                              max={20}
+                              value={carouselIntervalSec}
+                              onChange={(e) =>
+                                setCarouselIntervalSec(
+                                  Math.max(2, Number(e.target.value) || 5)
+                                )
+                              }
+                              className="w-16 px-2 py-1 border border-neutral-300 rounded bg-white text-center font-semibold"
+                            />
+                            <span className="text-[11px] text-neutral-600">
+                              seconds
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-neutral-600">
+                          Manual mode — slides only change when the visitor clicks the arrows, dots, or swipes.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {mediaSlides.map((slide, idx) => {
+                    const isVideo = slide.mediaType === "video";
+                    const deskUploading = uploadingKey === `${slide.id}-desktop`;
+                    const mobUploading = uploadingKey === `${slide.id}-mobile`;
+                    return (
+                      <div
+                        key={slide.id}
+                        className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-3"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#211A16] bg-white border border-neutral-200 px-2 py-0.5 rounded">
+                              Slide {idx + 1}
+                            </span>
+                            <div className="inline-flex rounded-lg border border-neutral-300 bg-white p-0.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSlide(slide.id, { mediaType: "image" })
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                                  !isVideo
+                                    ? "bg-[#211A16] text-white"
+                                    : "text-neutral-600 hover:text-neutral-900"
+                                }`}
+                              >
+                                <ImageIcon className="w-3 h-3" />
+                                Image
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateSlide(slide.id, { mediaType: "video" })
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                                  isVideo
+                                    ? "bg-[#211A16] text-white"
+                                    : "text-neutral-600 hover:text-neutral-900"
+                                }`}
+                              >
+                                <Video className="w-3 h-3" />
+                                Video
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            {mediaSlides.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveSlide(idx, -1)}
+                                  title="Move slide up"
+                                  className="p-1.5 rounded border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === mediaSlides.length - 1}
+                                  onClick={() => moveSlide(idx, 1)}
+                                  title="Move slide down"
+                                  className="p-1.5 rounded border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100 disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeSlide(slide.id)}
+                              title={
+                                mediaSlides.length > 1
+                                  ? "Delete slide"
+                                  : "Clear media"
+                              }
+                              className="p-1.5 rounded border border-red-200 bg-white text-red-600 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Desktop Media */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-neutral-700">
+                              Desktop {isVideo ? "Video (MP4 / WebM)" : "Image"} *
+                            </label>
+                            <span className="text-[10px] text-neutral-500">
+                              {isVideo
+                                ? "Recommended: 16:9 MP4 (max 50 MB)"
+                                : "Recommended: 1920 × 650 px (max 5 MB)"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              value={slide.desktopUrl}
+                              onChange={(e) =>
+                                updateSlide(slide.id, {
+                                  desktopUrl: e.target.value,
+                                })
+                              }
+                              placeholder={
+                                isVideo
+                                  ? "https://... .mp4 or upload video"
+                                  : "/images/hero-poster.jpg or https://..."
+                              }
+                              className="flex-1 min-w-[200px] px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs"
+                            />
+                            <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs font-medium cursor-pointer hover:bg-neutral-100">
+                              <Upload className="w-3.5 h-3.5" />
+                              {deskUploading
+                                ? "Uploading..."
+                                : slide.desktopUrl
+                                ? "Replace"
+                                : isVideo
+                                ? "Upload Video"
+                                : "Upload Image"}
+                              <input
+                                type="file"
+                                accept={
+                                  isVideo
+                                    ? "video/mp4,video/webm,video/quicktime"
+                                    : "image/jpeg,image/png,image/webp,image/avif"
+                                }
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleSlideFile(
+                                    e,
+                                    slide.id,
+                                    "desktop",
+                                    slide.mediaType
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* Mobile Media (Optional) */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-medium text-neutral-700">
+                              Mobile {isVideo ? "Video" : "Image"} (Optional)
+                            </label>
+                            <span className="text-[10px] text-neutral-500">
+                              {isVideo
+                                ? "Portrait 9:16 MP4 (optional)"
+                                : "Recommended: 768 × 900 px"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <input
+                              value={slide.mobileUrl || ""}
+                              onChange={(e) =>
+                                updateSlide(slide.id, {
+                                  mobileUrl: e.target.value,
+                                })
+                              }
+                              placeholder={`Leave empty to use desktop ${
+                                isVideo ? "video" : "image"
+                              } on mobile`}
+                              className="flex-1 min-w-[200px] px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs"
+                            />
+                            <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-neutral-300 rounded-lg text-xs font-medium cursor-pointer hover:bg-neutral-100">
+                              <Upload className="w-3.5 h-3.5" />
+                              {mobUploading
+                                ? "Uploading..."
+                                : slide.mobileUrl
+                                ? "Replace"
+                                : "Upload"}
+                              <input
+                                type="file"
+                                accept={
+                                  isVideo
+                                    ? "video/mp4,video/webm,video/quicktime"
+                                    : "image/jpeg,image/png,image/webp,image/avif"
+                                }
+                                className="hidden"
+                                onChange={(e) =>
+                                  handleSlideFile(
+                                    e,
+                                    slide.id,
+                                    "mobile",
+                                    slide.mediaType
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}

@@ -354,7 +354,7 @@ export const SEED_PRODUCTS: Product[] = [
     shortDescription:
       "Ultra-heavy 260 GSM drop-shoulder tee featuring our signature WildBeaver topo back graphic.",
     description:
-      "Engineered for streetwear silhouettes and mountain weekends alike. Our heaviest 260 GSM interlock cotton drapes effortlessly with a crisp, crack-resistant monochrome back print.",
+      "Engineered for modern silhouettes and mountain weekends alike. Our heaviest 260 GSM interlock cotton drapes effortlessly with a crisp, crack-resistant monochrome back print.",
     category: "oversized",
     collections: ["new-arrivals", "best-sellers"],
     price: 1699,
@@ -463,7 +463,7 @@ export const SEED_REVIEWS: Review[] = [
     rating: 5,
     title: "Best oversized drape I own",
     comment:
-      "The drop shoulder on Invicto sits just right. Ordered my usual size L and it has that clean boxy streetwear silhouette.",
+      "The drop shoulder on Invicto sits just right. Ordered my usual size L and it has that clean boxy oversized silhouette.",
     verifiedPurchase: true,
     createdAt: "2026-11-02T09:15:00Z",
   },

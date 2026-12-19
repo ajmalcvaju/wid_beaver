@@ -271,14 +271,17 @@ export async function fetchCoupons(): Promise<Coupon[]> {
 }
 
 export async function saveCoupon(coupon: Coupon): Promise<void> {
+  const cleanCoupon = JSON.parse(JSON.stringify(coupon)) as Coupon;
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, "coupons", coupon.id), coupon);
+    await setDoc(doc(db, "coupons", cleanCoupon.id), cleanCoupon);
   }
   const current = readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
-  const exists = current.some((c) => c.id === coupon.id);
+  const exists = current.some((c) => c.id === cleanCoupon.id);
   writeLocal(
     LOCAL_COUPONS_KEY,
-    exists ? current.map((c) => (c.id === coupon.id ? coupon : c)) : [coupon, ...current]
+    exists
+      ? current.map((c) => (c.id === cleanCoupon.id ? cleanCoupon : c))
+      : [cleanCoupon, ...current]
   );
 }
 

@@ -15,7 +15,7 @@ export const SITE_CONFIG = {
   },
   currency: "INR",
   currencySymbol: "₹",
-  freeShippingThreshold: 0, // Free shipping on all orders in India (matches reference announcement)
+  freeShippingThreshold: 0, // Free shipping on all orders in India
   announcement: {
     text: "FREE SHIPPING ON ALL ORDERS IN INDIA",
     rightLinkLabel: "TRACK ORDER",
@@ -108,7 +108,7 @@ export const SITE_CONFIG = {
         title: "OVERSIZED TEES",
         badge: "260 GSM",
         description:
-          "Relaxed drop-shoulder 260 GSM silhouettes engineered for effortless streetwear drape and lasting shape.",
+          "Relaxed drop-shoulder 260 GSM silhouettes engineered for effortless modern drape and lasting shape.",
         image: "/images/products/invicto-charcoal.jpg",
         href: "/shop/oversized",
       },

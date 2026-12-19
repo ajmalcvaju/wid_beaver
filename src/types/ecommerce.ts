@@ -210,8 +210,14 @@ export interface Coupon {
   type: "percentage" | "fixed";
   value: number;
   minOrderAmount?: number;
+  maxDiscount?: number;
+  usageLimit?: number;
+  description?: string;
+  firstOrderOnly?: boolean;
   active: boolean;
   expiresAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Review {

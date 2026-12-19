@@ -113,6 +113,20 @@ const ReturnsManagementPanel = dynamic(
     ),
   { ssr: false, loading: panelLoading }
 );
+const AdminOverviewPanel = dynamic(
+  () =>
+    import("@/components/admin/overview/AdminOverviewPanel").then(
+      (mod) => mod.AdminOverviewPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
+const CouponManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/coupons/CouponManagementPanel").then(
+      (mod) => mod.CouponManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
 import {
   fetchAdminAuditLogs,
   fetchAllCustomers,
@@ -212,13 +226,17 @@ export default function AdminDashboardPage() {
   const [newFeatured, setNewFeatured] = useState(true);
   const [newStock, setNewStock] = useState("25");
   const [newVariantInventory, setNewVariantInventory] = useState<Record<string, number>>({});
-  const [newImageUrl, setNewImageUrl] = useState("/images/products/untamed-black.jpg");
+  const [newImages, setNewImages] = useState<string[]>([
+    "/images/products/untamed-black.jpg",
+  ]);
+  const [newImageUrlInput, setNewImageUrlInput] = useState("");
   const [uploading, setUploading] = useState(false);
 
   // Edit Product modal
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editColorName, setEditColorName] = useState("");
   const [editColorHex, setEditColorHex] = useState("#141414");
+  const [editImageUrlInput, setEditImageUrlInput] = useState("");
   const [pendingDelete, setPendingDelete] = useState<{
     type: "product" | "coupon" | "category";
     id: string;
@@ -507,6 +525,11 @@ export default function AdminDashboardPage() {
     if (newArrival) selectedCollections.push("new-arrivals");
     if (newCategory === "combos") selectedCollections.push("combos");
 
+    const finalImages =
+      newImages.filter((u) => u.trim()).length > 0
+        ? newImages.filter((u) => u.trim())
+        : ["/images/products/untamed-black.jpg"];
+
     const prod: Product = {
       id: `wb-${Date.now()}`,
       slug,
@@ -521,7 +544,7 @@ export default function AdminDashboardPage() {
       collections: selectedCollections,
       price: priceNum,
       compareAtPrice: compareNum,
-      images: [newImageUrl],
+      images: finalImages,
       sizes: finalSizes,
       colors: finalColors,
       variants: generatedVariants,
@@ -540,6 +563,8 @@ export default function AdminDashboardPage() {
     setNewName("");
     setNewDescription("");
     setNewVariantInventory({});
+    setNewImages(["/images/products/untamed-black.jpg"]);
+    setNewImageUrlInput("");
     setShowAddProductForm(false);
     notify(`Added product "${prod.name}"`);
   }
@@ -724,6 +749,32 @@ export default function AdminDashboardPage() {
       notify("Uploaded media asset");
     } finally {
       setUploading(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleMultiImageUpload(
+    e: React.ChangeEvent<HTMLInputElement>,
+    onDone: (urls: string[]) => void
+  ) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploading(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        const url = await uploadMediaAsset(file, "products");
+        uploadedUrls.push(url);
+      }
+      onDone(uploadedUrls);
+      notify(
+        `Uploaded ${uploadedUrls.length} image${uploadedUrls.length === 1 ? "" : "s"}`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Image upload failed");
+    } finally {
+      setUploading(false);
+      e.target.value = "";
     }
   }
 
@@ -880,11 +931,6 @@ export default function AdminDashboardPage() {
               icon: Mail,
             },
             {
-              id: "audit" as const,
-              label: `Audit Log (${auditLogs.length})`,
-              icon: ClipboardList,
-            },
-            {
               id: "storefront" as const,
               label: "Hero Video & Settings",
               icon: Video,
@@ -912,26 +958,18 @@ export default function AdminDashboardPage() {
         {/* Main Panel */}
         <div className="lg:col-span-9 space-y-6">
           {tab === "overview" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: "Total Products", value: String(products.length) },
-                { label: "Total Orders", value: String(orders.length) },
-                { label: "Gross Revenue", value: formatPrice(totalRevenue) },
-                { label: "Low Stock Alerts", value: String(lowStockCount) },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="bg-white rounded-xl border border-neutral-200 p-5"
-                >
-                  <p className="text-xs text-neutral-500 uppercase tracking-wider">
-                    {stat.label}
-                  </p>
-                  <p className="mt-2 text-2xl font-semibold text-neutral-900">
-                    {stat.value}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <AdminOverviewPanel
+              products={products}
+              orders={orders}
+              customers={customers}
+              payments={payments}
+              coupons={coupons}
+              messages={messages}
+              banners={banners}
+              auditLogs={auditLogs}
+              onNavigate={(nextTab) => setTab(nextTab as TabId)}
+              onRefresh={refreshAdminData}
+            />
           )}
 
           {tab === "products" && (
@@ -1262,30 +1300,104 @@ export default function AdminDashboardPage() {
                       ))}
                     </div>
 
-                    {/* Product Image */}
-                    <div>
-                      <label className="block text-xs text-neutral-500 mb-1">
-                        Product Image
-                      </label>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          value={newImageUrl}
-                          onChange={(e) => setNewImageUrl(e.target.value)}
-                          placeholder="/images/products/untamed-black.jpg"
-                          className="flex-1 min-w-[200px] px-3 py-2 border rounded-md text-sm"
-                        />
-                        <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50 shrink-0">
+                    {/* Product Images (Multiple) */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs text-neutral-500">
+                          Product Images ({newImages.length})
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50">
                           <Upload className="w-3.5 h-3.5" />
-                          {uploading ? "Uploading..." : "Upload Image"}
+                          {uploading ? "Uploading..." : "Upload Images"}
                           <input
                             type="file"
                             accept="image/*"
+                            multiple
                             className="hidden"
                             onChange={(e) =>
-                              handleFileUpload(e, "products", setNewImageUrl)
+                              handleMultiImageUpload(e, (urls) =>
+                                setNewImages((prev) => {
+                                  const cleaned = prev.filter(
+                                    (u) =>
+                                      u !== "/images/products/untamed-black.jpg" ||
+                                      prev.length > 1
+                                  );
+                                  return [...cleaned, ...urls];
+                                })
+                              )
                             }
                           />
                         </label>
+                      </div>
+
+                      {newImages.length > 0 && (
+                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                          {newImages.map((imgUrl, idx) => (
+                            <div
+                              key={`${imgUrl}-${idx}`}
+                              className="group relative rounded-lg border border-neutral-200 overflow-hidden bg-neutral-50 aspect-[4/5]"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={imgUrl}
+                                alt={`Product image ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              {idx === 0 && (
+                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#211A16] text-white text-[9px] font-semibold uppercase tracking-wider">
+                                  Main
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewImages((prev) =>
+                                    prev.filter((_, i) => i !== idx)
+                                  )
+                                }
+                                title="Remove image"
+                                className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setNewImages((prev) => [
+                                      prev[idx],
+                                      ...prev.filter((_, i) => i !== idx),
+                                    ])
+                                  }
+                                  className="absolute bottom-1.5 inset-x-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-medium hover:bg-[#211A16] cursor-pointer"
+                                >
+                                  Set as Main
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={newImageUrlInput}
+                          onChange={(e) => setNewImageUrlInput(e.target.value)}
+                          placeholder="Or paste image URL and click Add..."
+                          className="flex-1 px-3 py-2 border rounded-md text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = newImageUrlInput.trim();
+                            if (!url) return;
+                            setNewImages((prev) => [...prev, url]);
+                            setNewImageUrlInput("");
+                          }}
+                          className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
+                        >
+                          + Add URL
+                        </button>
                       </div>
                     </div>
 
@@ -1419,87 +1531,14 @@ export default function AdminDashboardPage() {
             />
           )}
 
-          {tab === "audit" && <AdminAuditLogPanel logs={auditLogs} />}
-
           {tab === "coupons" && (
-            <div className="bg-white rounded-xl border border-neutral-200 p-6 space-y-5">
-              <h2 className="text-base font-semibold">Manage Coupons</h2>
-              <form
-                onSubmit={handleAddCoupon}
-                className="flex flex-wrap gap-3 items-center"
-              >
-                <input
-                  required
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value)}
-                  placeholder="Code (e.g. WILD15)"
-                  className="px-3 py-2 border border-neutral-300 rounded-md text-sm uppercase"
-                />
-                <select
-                  value={couponType}
-                  onChange={(e) =>
-                    setCouponType(e.target.value as "percentage" | "fixed")
-                  }
-                  className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                >
-                  <option value="percentage">% Off</option>
-                  <option value="fixed">Flat ₹ Off</option>
-                </select>
-                <input
-                  type="number"
-                  required
-                  value={couponValue}
-                  onChange={(e) => setCouponValue(e.target.value)}
-                  placeholder="Value"
-                  className="w-24 px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                />
-                <button
-                  type="submit"
-                  className="bg-[#211A16] text-white text-xs uppercase tracking-wider px-5 py-2.5 rounded-md cursor-pointer"
-                >
-                  Add Coupon
-                </button>
-              </form>
-
-              <div className="divide-y divide-neutral-100 border-t border-neutral-200">
-                {coupons.map((c) => (
-                  <div
-                    key={c.id}
-                    className="py-3 flex items-center justify-between text-sm"
-                  >
-                    <div>
-                      <span className="font-mono font-semibold">{c.code}</span>
-                      <span className="ml-3 text-neutral-500">
-                        {c.type === "percentage"
-                          ? `${c.value}% off`
-                          : `${formatPrice(c.value)} off`}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleCoupon(c)}
-                        className={`text-xs px-2.5 py-1 rounded-full cursor-pointer ${
-                          c.active
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-neutral-100 text-neutral-500"
-                        }`}
-                      >
-                        {c.active ? "Active" : "Paused"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => requestDeleteCoupon(c.id, c.code)}
-                        className="text-red-600 hover:text-red-800 cursor-pointer"
-                        aria-label={`Delete ${c.code}`}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CouponManagementPanel
+              coupons={coupons}
+              orders={orders}
+              onCouponsChanged={setCoupons}
+              onRefreshStoreCoupons={refreshCoupons}
+              onNotify={notify}
+            />
           )}
 
           {tab === "messages" && (
@@ -1625,6 +1664,68 @@ export default function AdminDashboardPage() {
                       }
                     />
                   </label>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-neutral-100">
+                <div>
+                  <label className="block text-xs font-medium text-neutral-600 mb-1">
+                    Free Shipping Threshold (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={settings.freeShippingThreshold ?? 0}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        freeShippingThreshold: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"
+                  />
+                  <p className="text-[10.5px] text-neutral-400 mt-1">
+                    0 = FREE shipping on all orders
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-600 mb-1">
+                    Shipping Charge Below Threshold (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={settings.flatShippingRate ?? 0}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        flatShippingRate: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"
+                  />
+                  <p className="text-[10.5px] text-neutral-400 mt-1">
+                    Flat shipping fee (0 = free shipping)
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-neutral-600 mb-1">
+                    COD Convenience Fee (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={settings.codCharge ?? 0}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        codCharge: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"
+                  />
+                  <p className="text-[10.5px] text-neutral-400 mt-1">
+                    Extra charge on Cash on Delivery (0 = free COD)
+                  </p>
                 </div>
               </div>
               <label className="flex items-center gap-2 text-sm">
@@ -2096,10 +2197,129 @@ export default function AdminDashboardPage() {
                 })}
               </div>
             </div>
+            {/* Product Images (Multiple) */}
+            <div className="space-y-2.5 pt-2 border-t border-neutral-100">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs text-neutral-500">
+                  Product Images ({editingProduct.images?.length || 0})
+                </label>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploading ? "Uploading..." : "Upload Images"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) =>
+                      handleMultiImageUpload(e, (urls) =>
+                        setEditingProduct((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                images: [...(prev.images || []), ...urls],
+                              }
+                            : prev
+                        )
+                      )
+                    }
+                  />
+                </label>
+              </div>
+
+              {(editingProduct.images || []).length > 0 ? (
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                  {editingProduct.images.map((imgUrl, idx) => (
+                    <div
+                      key={`${imgUrl}-${idx}`}
+                      className="group relative rounded-lg border border-neutral-200 overflow-hidden bg-neutral-50 aspect-[4/5]"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imgUrl}
+                        alt={`${editingProduct.name} image ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      {idx === 0 && (
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#211A16] text-white text-[9px] font-semibold uppercase tracking-wider">
+                          Main
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            images: editingProduct.images.filter(
+                              (_, i) => i !== idx
+                            ),
+                          })
+                        }
+                        title="Remove image"
+                        className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingProduct({
+                              ...editingProduct,
+                              images: [
+                                editingProduct.images[idx],
+                                ...editingProduct.images.filter(
+                                  (_, i) => i !== idx
+                                ),
+                              ],
+                            })
+                          }
+                          className="absolute bottom-1.5 inset-x-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-medium hover:bg-[#211A16] cursor-pointer"
+                        >
+                          Set as Main
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-neutral-400 italic">
+                  No images yet — upload or paste an image URL below.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  value={editImageUrlInput}
+                  onChange={(e) => setEditImageUrlInput(e.target.value)}
+                  placeholder="Or paste image URL and click Add..."
+                  className="flex-1 px-3 py-2 border rounded-md text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const url = editImageUrlInput.trim();
+                    if (!url) return;
+                    setEditingProduct({
+                      ...editingProduct,
+                      images: [...(editingProduct.images || []), url],
+                    });
+                    setEditImageUrlInput("");
+                  }}
+                  className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
+                >
+                  + Add URL
+                </button>
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditingProduct(null)}
+                onClick={() => {
+                  setEditingProduct(null);
+                  setEditImageUrlInput("");
+                }}
                 className="px-4 py-2 border rounded-md text-xs uppercase cursor-pointer"
               >
                 Cancel

@@ -3,10 +3,36 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { Banner } from "@/types/banner";
+import type { Banner, BannerMediaSlide } from "@/types/banner";
 import type { Product } from "@/types/ecommerce";
 import { resolveBannerCtaUrl } from "@/lib/banners/utils";
 import { getOptimizedCloudinaryImageUrl } from "@/lib/cloudinary/upload";
+
+function isVideoUrl(url?: string): boolean {
+  if (!url) return false;
+  return (
+    /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url) ||
+    url.includes("/video/upload/")
+  );
+}
+
+function resolveBannerSlides(banner: Banner): BannerMediaSlide[] {
+  const validSlides = (banner.mediaSlides || []).filter((s) =>
+    Boolean(s.desktopUrl?.trim())
+  );
+  if (validSlides.length > 0) return validSlides;
+  if (!banner.desktopImage?.trim()) return [];
+  const inferredType =
+    banner.mediaType || (isVideoUrl(banner.desktopImage) ? "video" : "image");
+  return [
+    {
+      id: "default-slide",
+      mediaType: inferredType,
+      desktopUrl: banner.desktopImage,
+      mobileUrl: banner.mobileImage || undefined,
+    },
+  ];
+}
 
 interface SingleBannerSlideProps {
   banner: Banner;
@@ -54,6 +80,24 @@ export function SingleBannerSlide({
   previewViewport,
   disableNavigation = false,
 }: SingleBannerSlideProps) {
+  const slides = resolveBannerSlides(banner);
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [slidePaused, setSlidePaused] = useState(false);
+  const slideTouchStartX = useRef<number | null>(null);
+
+  const safeSlideIdx = slides.length > 0 ? slideIdx % slides.length : 0;
+  const activeSlide = slides[safeSlideIdx];
+  const slideIntervalMs = Math.max(2500, banner.carouselIntervalMs || 5000);
+  const slideAutoPlay = banner.carouselAutoSlide ?? true;
+
+  useEffect(() => {
+    if (slides.length <= 1 || !slideAutoPlay || slidePaused) return;
+    const timer = setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % slides.length);
+    }, slideIntervalMs);
+    return () => clearInterval(timer);
+  }, [slides.length, slideAutoPlay, slidePaused, slideIntervalMs]);
+
   const hasText = Boolean(
     banner.heading?.trim() ||
       banner.subtitle?.trim() ||
@@ -69,18 +113,24 @@ export function SingleBannerSlide({
   const isExternal =
     ctaUrl.startsWith("http://") || ctaUrl.startsWith("https://");
 
-  const mobileImg = getOptimizedCloudinaryImageUrl(
-    banner.mobileImage?.trim() || banner.desktopImage,
-    900
-  );
-  const desktopImg = getOptimizedCloudinaryImageUrl(banner.desktopImage, 1600);
+  const activeDesktopRaw = activeSlide?.desktopUrl || banner.desktopImage;
+  const activeMobileRaw = activeSlide?.mobileUrl?.trim() || activeDesktopRaw;
+  const activeIsVideo =
+    activeSlide?.mediaType === "video" || isVideoUrl(activeDesktopRaw);
+
+  const mobileImg = activeIsVideo
+    ? activeMobileRaw
+    : getOptimizedCloudinaryImageUrl(activeMobileRaw, 900);
+  const desktopImg = activeIsVideo
+    ? activeDesktopRaw
+    : getOptimizedCloudinaryImageUrl(activeDesktopRaw, 1600);
 
   const heightClass =
     previewViewport === "mobile"
-      ? "min-h-[380px] aspect-[4/5]"
+      ? "h-[420px]"
       : previewViewport === "desktop"
-      ? "min-h-[320px] aspect-[16/5.5]"
-      : "min-h-[300px] sm:min-h-[360px] lg:min-h-[420px]";
+      ? "h-[380px]"
+      : "h-[380px] sm:h-[420px] lg:h-[480px]";
 
   const ctaElement = banner.buttonText?.trim() ? (
     disableNavigation ? (
@@ -116,26 +166,93 @@ export function SingleBannerSlide({
 
   return (
     <div
-      className={`relative w-full overflow-hidden bg-[#211A16] ${heightClass} flex flex-col`}
+      className={`relative w-full overflow-hidden bg-[#211A16] ${heightClass} flex flex-col group/slide`}
+      onMouseEnter={() => setSlidePaused(true)}
+      onMouseLeave={() => setSlidePaused(false)}
+      onTouchStart={(e) => {
+        slideTouchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        if (slideTouchStartX.current === null || slides.length <= 1) return;
+        const endX = e.changedTouches[0]?.clientX ?? slideTouchStartX.current;
+        const delta = endX - slideTouchStartX.current;
+        if (Math.abs(delta) > 40) {
+          setSlideIdx((prev) =>
+            delta < 0
+              ? (prev + 1) % slides.length
+              : prev === 0
+              ? slides.length - 1
+              : prev - 1
+          );
+        }
+        slideTouchStartX.current = null;
+      }}
     >
-      {/* Responsive Desktop & Mobile Image */}
-      {previewViewport === "mobile" ? (
+      {/* Responsive Desktop & Mobile Image or Video */}
+      {activeIsVideo ? (
+        previewViewport === "mobile" ? (
+          <video
+            key={`mob-${mobileImg}`}
+            src={mobileImg}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+        ) : previewViewport === "desktop" ? (
+          <video
+            key={`desk-${desktopImg}`}
+            src={desktopImg}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+        ) : (
+          <>
+            {activeSlide?.mobileUrl?.trim() && (
+              <video
+                key={`live-mob-${mobileImg}`}
+                src={mobileImg}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="md:hidden absolute inset-0 w-full h-full object-cover object-center"
+              />
+            )}
+            <video
+              key={`live-desk-${desktopImg}`}
+              src={desktopImg}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className={`${
+                activeSlide?.mobileUrl?.trim() ? "hidden md:block" : "block"
+              } absolute inset-0 w-full h-full object-cover object-center`}
+            />
+          </>
+        )
+      ) : previewViewport === "mobile" ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={mobileImg}
           alt={banner.altText || banner.bannerName}
-          className="absolute inset-0 w-full h-full object-cover object-center"
+          className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500"
         />
       ) : previewViewport === "desktop" ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={desktopImg}
           alt={banner.altText || banner.bannerName}
-          className="absolute inset-0 w-full h-full object-cover object-center"
+          className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500"
         />
       ) : (
         <picture className="absolute inset-0 w-full h-full">
-          {banner.mobileImage && (
+          {activeSlide?.mobileUrl?.trim() && (
             <source media="(max-width: 767px)" srcSet={mobileImg} />
           )}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -144,7 +261,7 @@ export function SingleBannerSlide({
             alt={banner.altText || banner.bannerName}
             loading="lazy"
             decoding="async"
-            className="w-full h-full object-cover object-center"
+            className="w-full h-full object-cover object-center transition-opacity duration-500"
           />
         </picture>
       )}
@@ -190,6 +307,47 @@ export function SingleBannerSlide({
             {ctaElement}
           </div>
         </div>
+      )}
+
+      {/* Multi-Slide Slider Arrows & Indicator Dots */}
+      {slides.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Previous slide"
+            onClick={() =>
+              setSlideIdx((prev) =>
+                prev === 0 ? slides.length - 1 : prev - 1
+              )
+            }
+            className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-[2px] transition-opacity opacity-80 group-hover/slide:opacity-100 cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next slide"
+            onClick={() => setSlideIdx((prev) => (prev + 1) % slides.length)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center backdrop-blur-[2px] transition-opacity opacity-80 group-hover/slide:opacity-100 cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+          <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5">
+            {slides.map((s, idx) => (
+              <button
+                key={s.id || idx}
+                type="button"
+                aria-label={`Go to slide ${idx + 1}`}
+                onClick={() => setSlideIdx(idx)}
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                  idx === safeSlideIdx
+                    ? "w-6 bg-white"
+                    : "w-1.5 bg-white/50 hover:bg-white/80"
+                }`}
+              />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

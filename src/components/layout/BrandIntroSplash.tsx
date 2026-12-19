@@ -117,7 +117,7 @@ export function BrandIntroSplash() {
 
         {/* Tagline */}
         <p className="mt-5 font-serif text-[14px] sm:text-[17px] tracking-[0.16em] uppercase text-[#E9E0D5] wb-anim-fade-up-delay">
-          Heavyweight 240–260 GSM Streetwear
+          Heavyweight 240–260 GSM Apparel
         </p>
 
         {/* Animated Bronze Progress Hairline */}

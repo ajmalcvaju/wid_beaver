@@ -37,6 +37,10 @@ export async function POST(req: Request) {
     const customerIds: string[] = Array.isArray(body.customerIds)
       ? body.customerIds.map(String)
       : [];
+    const customRecipients = Array.isArray(body.customRecipients)
+      ? (body.customRecipients as Array<{ name?: string; phone?: string }>)
+      : [];
+    const importedListName = String(body.importedListName || "").trim();
     const testPhone = String(body.testPhone || "").trim();
 
     if (!message || !offerDetails || !couponCode) {
@@ -55,6 +59,20 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid test phone number." }, { status: 400 });
       }
       recipients.push({ name: "Friend", phone: normalized });
+    } else if (audience === "imported") {
+      const seen = new Set<string>();
+      for (const item of customRecipients) {
+        const rawPhone = String(item?.phone || "").trim();
+        if (!rawPhone) continue;
+        const normalized = normalizePhoneE164("+91", rawPhone);
+        if (!normalized || seen.has(normalized)) continue;
+        seen.add(normalized);
+        const firstName =
+          String(item?.name || "Friend")
+            .trim()
+            .split(/\s+/)[0] || "Friend";
+        recipients.push({ name: firstName, phone: normalized });
+      }
     } else {
       const usersSnap = await db.collection("users").get();
       const orderCounts = new Map<string, number>();
@@ -146,6 +164,7 @@ export async function POST(req: Request) {
       offerDetails,
       couponCode,
       audience: testPhone ? "test" : audience,
+      importedListName: importedListName || null,
       testPhone: testPhone || null,
       totalTargeted: recipients.length,
       sentCount,

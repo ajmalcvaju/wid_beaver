@@ -11,6 +11,7 @@ import {
 } from "@/lib/firebase/commerce";
 import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
 import { updateCustomerProfile } from "@/lib/firebase/customers";
+import { fetchOrders } from "@/lib/firebase/firestore";
 import { trackCommerceEvent } from "@/lib/analytics/tracker";
 import { formatPrice } from "@/lib/format";
 import { WhatsAppAuthCard } from "@/components/account/WhatsAppAuthCard";
@@ -89,9 +90,29 @@ export default function CheckoutPage() {
   );
   const [couponCode, setCouponCode] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [hasPreviousOrders, setHasPreviousOrders] = useState(false);
   const [serviceability, setServiceability] = useState<ServiceabilityResult | null>(null);
   const [checkingPin, setCheckingPin] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        "fullName" | "phone" | "email" | "line1" | "city" | "stateName" | "postalCode",
+        string
+      >
+    >
+  >({});
+  const clearFieldError = (
+    field: "fullName" | "phone" | "email" | "line1" | "city" | "stateName" | "postalCode"
+  ) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
   const [idempotencyKey] = useState(() => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -225,20 +246,52 @@ export default function CheckoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // Check if customer already has a previous valid order (for firstOrderOnly coupons)
+  useEffect(() => {
+    if (!user || user.role === "admin") {
+      setHasPreviousOrders(false);
+      return;
+    }
+    let active = true;
+    fetchOrders(user.uid)
+      .then((list) => {
+        if (!active) return;
+        const priorValid = list.some(
+          (o) => o.status !== "cancelled" && o.status !== "payment_failed"
+        );
+        setHasPreviousOrders(priorValid);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   const availableCoupons = coupons
     .filter((c) => {
       if (!c.active) return false;
-      if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return false;
+      if (c.expiresAt) {
+        const dt = new Date(c.expiresAt);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(c.expiresAt)) {
+          dt.setHours(23, 59, 59, 999);
+        }
+        if (dt.getTime() < Date.now()) return false;
+      }
       return true;
     })
     .map((c) => {
       const minOrder = Number(c.minOrderAmount || 0);
-      const eligible = cartSubtotal >= minOrder;
-      const savings =
+      const firstOrderBlocked = Boolean(c.firstOrderOnly && hasPreviousOrders);
+      const eligible = cartSubtotal >= minOrder && !firstOrderBlocked;
+      const rawSavings =
         c.type === "percentage"
           ? Math.round((cartSubtotal * c.value) / 100)
           : c.value;
-      return { ...c, minOrder, eligible, savings };
+      const savings =
+        c.type === "percentage" && c.maxDiscount
+          ? Math.min(rawSavings, c.maxDiscount)
+          : rawSavings;
+      return { ...c, minOrder, firstOrderBlocked, eligible, savings };
     })
     .sort((a, b) => {
       if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
@@ -251,11 +304,13 @@ export default function CheckoutPage() {
       )
     : null;
   const discount = couponObj ? Math.min(cartSubtotal, couponObj.savings) : 0;
+  const effectiveFreeThreshold = settings.freeShippingThreshold ?? 0;
+  const effectiveFlatShipping = settings.flatShippingRate ?? 0;
   const shippingCost = serviceability?.serviceable
     ? serviceability.shippingCharge
-    : cartSubtotal - discount >= (settings.freeShippingThreshold ?? 999)
+    : effectiveFreeThreshold <= 0 || cartSubtotal - discount >= effectiveFreeThreshold
       ? 0
-      : (settings.flatShippingRate ?? 99);
+      : effectiveFlatShipping;
   const codCharge =
     paymentMethod === "cod" ? (serviceability?.codCharge ?? settings.codCharge ?? 0) : 0;
   const total = Math.max(0, cartSubtotal - discount + shippingCost + codCharge);
@@ -309,12 +364,49 @@ export default function CheckoutPage() {
     if (cart.length === 0) return;
     if (user?.accountStatus === "blocked") return;
 
+    const errors: typeof fieldErrors = {};
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      errors.fullName = "Please enter your full name.";
+    }
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (phoneDigits.length < 10) {
+      errors.phone = "Please enter a valid 10-digit phone number.";
+    }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = "Please enter a valid email address.";
+    }
+    if (!line1.trim() || line1.trim().length < 4) {
+      errors.line1 = "Please enter your house/flat no., street, and locality.";
+    }
+    if (!city.trim()) {
+      errors.city = "Please enter your city.";
+    }
+    if (!stateName.trim()) {
+      errors.stateName = "Please enter your state.";
+    }
     const cleanPin = postalCode.replace(/\D/g, "");
     if (!/^[1-9][0-9]{5}$/.test(cleanPin)) {
-      setCheckoutError("Please enter a valid 6-digit Indian PIN code.");
+      errors.postalCode = "Please enter a valid 6-digit Indian PIN code.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setCheckoutError("Please complete the highlighted shipping details to continue.");
+      const firstKey = Object.keys(errors)[0];
+      const el = document.getElementById(`checkout-${firstKey}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus();
+      }
       return;
     }
+    setFieldErrors({});
+
     if (serviceability && !serviceability.serviceable) {
+      setFieldErrors({
+        postalCode:
+          serviceability.message || `Delivery is not available for PIN ${cleanPin}.`,
+      });
       setCheckoutError(
         serviceability.message || `Delivery is not available for PIN ${cleanPin}.`
       );
@@ -599,7 +691,7 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!user) {
+  if (!user || user.role === "admin") {
     return (
       <div className="w-full bg-[#F8F5F0]">
         <div className="max-w-[460px] mx-auto px-4 sm:px-6 pt-8 -mb-6">
@@ -629,6 +721,7 @@ export default function CheckoutPage() {
 
         <form
           onSubmit={handleSubmit}
+          noValidate
           className="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-10"
         >
           {/* Customer & Shipping Details */}
@@ -727,24 +820,49 @@ export default function CheckoutPage() {
                     Full Name *
                   </label>
                   <input
-                    required
+                    id="checkout-fullName"
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      clearFieldError("fullName");
+                    }}
+                    placeholder="Enter your full name"
+                    className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                      fieldErrors.fullName
+                        ? "border-red-500 focus:border-red-600"
+                        : "border-[#D8CFC4] focus:border-[#211A16]"
+                    }`}
                   />
+                  {fieldErrors.fullName && (
+                    <p className="mt-1 text-[11px] text-red-600">
+                      {fieldErrors.fullName}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10.5px] uppercase tracking-[0.12em] text-[#6B5F56] mb-1.5">
                     Phone Number *
                   </label>
                   <input
-                    required
+                    id="checkout-phone"
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      clearFieldError("phone");
+                    }}
                     placeholder="+91 98765 43210"
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                    className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                      fieldErrors.phone
+                        ? "border-red-500 focus:border-red-600"
+                        : "border-[#D8CFC4] focus:border-[#211A16]"
+                    }`}
                   />
+                  {fieldErrors.phone && (
+                    <p className="mt-1 text-[11px] text-red-600">
+                      {fieldErrors.phone}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -753,12 +871,25 @@ export default function CheckoutPage() {
                   Email Address (Optional)
                 </label>
                 <input
+                  id="checkout-email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError("email");
+                  }}
                   placeholder="Optional — for invoice copy"
-                  className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                  className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                    fieldErrors.email
+                      ? "border-red-500 focus:border-red-600"
+                      : "border-[#D8CFC4] focus:border-[#211A16]"
+                  }`}
                 />
+                {fieldErrors.email && (
+                  <p className="mt-1 text-[11px] text-red-600">
+                    {fieldErrors.email}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -766,12 +897,24 @@ export default function CheckoutPage() {
                   Address Line 1 *
                 </label>
                 <input
-                  required
+                  id="checkout-line1"
                   value={line1}
-                  onChange={(e) => setLine1(e.target.value)}
+                  onChange={(e) => {
+                    setLine1(e.target.value);
+                    clearFieldError("line1");
+                  }}
                   placeholder="House/Flat no., Street, Locality"
-                  className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                  className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                    fieldErrors.line1
+                      ? "border-red-500 focus:border-red-600"
+                      : "border-[#D8CFC4] focus:border-[#211A16]"
+                  }`}
                 />
+                {fieldErrors.line1 && (
+                  <p className="mt-1 text-[11px] text-red-600">
+                    {fieldErrors.line1}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -791,35 +934,71 @@ export default function CheckoutPage() {
                     City *
                   </label>
                   <input
-                    required
+                    id="checkout-city"
                     value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                    onChange={(e) => {
+                      setCity(e.target.value);
+                      clearFieldError("city");
+                    }}
+                    className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                      fieldErrors.city
+                        ? "border-red-500 focus:border-red-600"
+                        : "border-[#D8CFC4] focus:border-[#211A16]"
+                    }`}
                   />
+                  {fieldErrors.city && (
+                    <p className="mt-1 text-[11px] text-red-600">
+                      {fieldErrors.city}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10.5px] uppercase tracking-[0.12em] text-[#6B5F56] mb-1.5">
                     State *
                   </label>
                   <input
-                    required
+                    id="checkout-stateName"
                     value={stateName}
-                    onChange={(e) => setStateName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                    onChange={(e) => {
+                      setStateName(e.target.value);
+                      clearFieldError("stateName");
+                    }}
+                    className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                      fieldErrors.stateName
+                        ? "border-red-500 focus:border-red-600"
+                        : "border-[#D8CFC4] focus:border-[#211A16]"
+                    }`}
                   />
+                  {fieldErrors.stateName && (
+                    <p className="mt-1 text-[11px] text-red-600">
+                      {fieldErrors.stateName}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[10.5px] uppercase tracking-[0.12em] text-[#6B5F56] mb-1.5">
                     PIN Code *
                   </label>
                   <input
-                    required
+                    id="checkout-postalCode"
                     maxLength={6}
                     value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, ""))}
+                    onChange={(e) => {
+                      setPostalCode(e.target.value.replace(/\D/g, ""));
+                      clearFieldError("postalCode");
+                    }}
                     placeholder="e.g. 673012"
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#D8CFC4] text-[13px] focus:outline-none focus:border-[#211A16]"
+                    className={`w-full px-3.5 py-2.5 bg-[#FFFFFF] border text-[13px] focus:outline-none transition-colors ${
+                      fieldErrors.postalCode
+                        ? "border-red-500 focus:border-red-600"
+                        : "border-[#D8CFC4] focus:border-[#211A16]"
+                    }`}
                   />
+                  {fieldErrors.postalCode && (
+                    <p className="mt-1 text-[11px] text-red-600">
+                      {fieldErrors.postalCode}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -977,18 +1156,52 @@ export default function CheckoutPage() {
                 <input
                   type="text"
                   value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value)}
+                  onChange={(e) => {
+                    setCouponCode(e.target.value);
+                    setCouponError("");
+                  }}
                   placeholder="Enter promo code"
                   className="flex-1 px-3 py-2 bg-[#FFFFFF] border border-[#D8CFC4] rounded-md text-[12px] uppercase focus:outline-none focus:border-[#211A16]"
                 />
                 <button
                   type="button"
-                  onClick={() => setAppliedCode(couponCode.trim().toUpperCase())}
+                  onClick={() => {
+                    const code = couponCode.trim().toUpperCase();
+                    if (!code) return;
+                    setCouponError("");
+                    const found = availableCoupons.find(
+                      (c) => c.code.toUpperCase() === code
+                    );
+                    if (!found) {
+                      setAppliedCode(null);
+                      setCouponError(`Promo code "${code}" is invalid or expired.`);
+                      return;
+                    }
+                    if (found.firstOrderBlocked) {
+                      setAppliedCode(null);
+                      setCouponError(`"${code}" is valid only on your first order.`);
+                      return;
+                    }
+                    if (!found.eligible) {
+                      setAppliedCode(null);
+                      setCouponError(
+                        `"${code}" requires a minimum order of ${formatPrice(found.minOrder)}.`
+                      );
+                      return;
+                    }
+                    setAppliedCode(found.code);
+                  }}
                   className="bg-[#211A16] text-[#F8F5F0] text-[10.5px] tracking-[0.14em] uppercase px-4 rounded-md cursor-pointer hover:bg-[#342A24]"
                 >
                   APPLY
                 </button>
               </div>
+
+              {couponError && (
+                <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-1.5">
+                  {couponError}
+                </p>
+              )}
 
               {/* Applied Coupon Pill */}
               {couponObj && (
@@ -1043,9 +1256,16 @@ export default function CheckoutPage() {
                                   ? `${c.value}% OFF`
                                   : `${formatPrice(c.value)} OFF`}
                               </span>
+                              {c.firstOrderOnly && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[9px] font-semibold uppercase">
+                                  1st Order Only
+                                </span>
+                              )}
                             </div>
                             <p className="mt-1 text-[10.5px] text-[#6B5F56]">
-                              {c.eligible
+                              {c.firstOrderBlocked
+                                ? "Valid only on your first order"
+                                : c.eligible
                                 ? `Save ${formatPrice(c.savings)} on this order`
                                 : `Add ${formatPrice(remaining)} more to unlock (Min. ${formatPrice(c.minOrder)})`}
                             </p>

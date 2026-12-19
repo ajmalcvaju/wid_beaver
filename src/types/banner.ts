@@ -32,13 +32,23 @@ export type BannerTextPosition = "top" | "center" | "bottom";
 export type BannerHeadingSize = "sm" | "md" | "lg" | "xl";
 export type BannerSubtitleSize = "sm" | "md" | "lg";
 export type BannerButtonStyle = "dark" | "light" | "outline" | "gold";
+export type BannerMediaType = "image" | "video";
+
+export interface BannerMediaSlide {
+  id: string;
+  mediaType: BannerMediaType;
+  desktopUrl: string;
+  mobileUrl?: string;
+}
 
 export interface Banner {
   id: string;
   bannerName: string;
   description?: string;
+  mediaType?: BannerMediaType;
   desktopImage: string;
   mobileImage?: string;
+  mediaSlides?: BannerMediaSlide[];
   altText: string;
 
   // Text content (all optional — image-only banners supported)

@@ -1,13 +1,34 @@
 import {
   collection,
+  deleteDoc,
+  doc,
   getDocs,
   orderBy,
   query,
+  setDoc,
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./client";
 import { uploadMediaAsset } from "./storage";
 
-export type PromoAudience = "all" | "repeat" | "with_orders" | "selected" | "test";
+export type PromoAudience =
+  | "all"
+  | "repeat"
+  | "with_orders"
+  | "selected"
+  | "imported"
+  | "test";
+
+export interface ImportedContact {
+  name: string;
+  phone: string;
+}
+
+export interface ImportedContactList {
+  id: string;
+  listName: string;
+  contacts: ImportedContact[];
+  createdAt: string;
+}
 
 export interface WhatsAppCampaignRecord {
   id: string;
@@ -16,6 +37,7 @@ export interface WhatsAppCampaignRecord {
   offerDetails: string;
   couponCode: string;
   audience: PromoAudience;
+  importedListName?: string | null;
   testPhone?: string | null;
   totalTargeted: number;
   sentCount: number;
@@ -31,6 +53,8 @@ export interface SendWhatsAppPromoInput {
   couponCode: string;
   audience: Exclude<PromoAudience, "test">;
   customerIds?: string[];
+  customRecipients?: ImportedContact[];
+  importedListName?: string;
   testPhone?: string;
 }
 
@@ -44,6 +68,65 @@ export interface SendWhatsAppPromoResult {
 }
 
 const LOCAL_CAMPAIGNS_KEY = "wb_whatsapp_campaigns_v1";
+const LOCAL_CONTACT_LISTS_KEY = "wb_whatsapp_contact_lists_v1";
+
+function loadLocalContactLists(): ImportedContactList[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(LOCAL_CONTACT_LISTS_KEY);
+    return raw ? (JSON.parse(raw) as ImportedContactList[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalContactLists(lists: ImportedContactList[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LOCAL_CONTACT_LISTS_KEY, JSON.stringify(lists));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function fetchImportedContactLists(): Promise<ImportedContactList[]> {
+  if (isFirebaseConfigured && db) {
+    try {
+      const q = query(
+        collection(db, "whatsapp_contact_lists"),
+        orderBy("createdAt", "desc")
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ImportedContactList, "id">),
+      }));
+    } catch {
+      return loadLocalContactLists();
+    }
+  }
+  return loadLocalContactLists();
+}
+
+export async function saveImportedContactList(
+  list: ImportedContactList
+): Promise<void> {
+  const clean = JSON.parse(JSON.stringify(list)) as ImportedContactList;
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, "whatsapp_contact_lists", clean.id), clean);
+  }
+  const existing = loadLocalContactLists();
+  const next = [clean, ...existing.filter((item) => item.id !== clean.id)];
+  saveLocalContactLists(next);
+}
+
+export async function deleteImportedContactList(id: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, "whatsapp_contact_lists", id));
+  }
+  const existing = loadLocalContactLists();
+  saveLocalContactLists(existing.filter((item) => item.id !== id));
+}
 
 function loadLocalCampaigns(): WhatsAppCampaignRecord[] {
   if (typeof window === "undefined") return [];

@@ -92,7 +92,7 @@ export default function AccountPage() {
   const [phonePreviewOtp, setPhonePreviewOtp] = useState("");
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.role === "admin") return;
     setDisplayName(user.displayName || "");
     setEmail(user.email || "");
     setGender(user.gender || "");
@@ -119,7 +119,7 @@ export default function AccountPage() {
     return { totalOrders: orders.length, totalSpent, completed, pending };
   }, [orders]);
 
-  if (!user) {
+  if (!user || user.role === "admin") {
     return <WhatsAppAuthCard />;
   }
 
@@ -409,15 +409,6 @@ export default function AccountPage() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              {user.role === "admin" && (
-                <Link
-                  href="/admin"
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#211A16] text-[#F8F5F0] text-[11px] font-semibold tracking-[0.13em] uppercase px-5 py-2.5 hover:bg-[#332822] transition-colors shadow-sm"
-                >
-                  <Shield className="w-3.5 h-3.5 text-[#A98B5E]" />
-                  Admin Dashboard
-                </Link>
-              )}
               <button
                 type="button"
                 onClick={signOut}

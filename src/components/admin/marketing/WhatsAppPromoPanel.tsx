@@ -14,12 +14,21 @@ import {
   AlertCircle,
   Loader2,
   Search,
+  FileSpreadsheet,
+  Download,
+  X,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import type { Coupon, Order, UserProfile } from "@/types/ecommerce";
 import {
+  deleteImportedContactList,
+  fetchImportedContactLists,
   fetchWhatsAppCampaigns,
+  saveImportedContactList,
   sendWhatsAppPromoCampaign,
   uploadPromoImage,
+  type ImportedContact,
+  type ImportedContactList,
   type PromoAudience,
   type WhatsAppCampaignRecord,
 } from "@/lib/firebase/whatsapp";
@@ -57,6 +66,14 @@ export function WhatsAppPromoPanel({
   const [customerSearch, setCustomerSearch] = useState("");
   const [testPhone, setTestPhone] = useState("+91");
 
+  // External Excel / CSV Contact Lists state
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
+  const [importedLists, setImportedLists] = useState<ImportedContactList[]>([]);
+  const [activeListId, setActiveListId] = useState<string>("");
+  const [newListName, setNewListName] = useState("");
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [importedSearch, setImportedSearch] = useState("");
+
   // Sending & history state
   const [sending, setSending] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
@@ -65,7 +82,28 @@ export function WhatsAppPromoPanel({
 
   useEffect(() => {
     fetchWhatsAppCampaigns().then(setCampaigns).catch(() => {});
+    fetchImportedContactLists()
+      .then((lists) => {
+        setImportedLists(lists);
+        if (lists.length > 0) setActiveListId(lists[0].id);
+      })
+      .catch(() => {});
   }, []);
+
+  const activeImportedList = useMemo(
+    () => importedLists.find((l) => l.id === activeListId) || null,
+    [importedLists, activeListId]
+  );
+
+  const filteredImportedContacts = useMemo(() => {
+    const list = activeImportedList?.contacts || [];
+    const q = importedSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q)
+    );
+  }, [activeImportedList, importedSearch]);
 
   // Eligible active customers with phone numbers
   const eligibleCustomers = useMemo(() => {
@@ -131,6 +169,148 @@ export function WhatsAppPromoPanel({
     );
   };
 
+  const normalizeImportedPhone = (raw: unknown): string | null => {
+    const str = String(raw ?? "").trim();
+    if (!str) return null;
+    const digits = str.replace(/\D/g, "");
+    if (digits.length === 10) return `+91${digits}`;
+    if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;
+    if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+    return null;
+  };
+
+  const handleDownloadSampleExcel = () => {
+    const sampleRows = [
+      { Name: "Aarav Nair", "Mobile Number": "9876543210" },
+      { Name: "Meera Menon", "Mobile Number": "+919123456789" },
+    ];
+    const sheet = XLSX.utils.json_to_sheet(sampleRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, sheet, "Contacts");
+    XLSX.writeFile(wb, "wildbeaver-contacts-template.xlsx");
+  };
+
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    setImportingExcel(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const firstSheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, {
+        defval: "",
+      });
+
+      const parsed: ImportedContact[] = [];
+      const seenPhones = new Set<string>();
+
+      for (const row of rows) {
+        const entries = Object.entries(row);
+        if (entries.length === 0) continue;
+
+        let nameVal = "";
+        let phoneVal: unknown = "";
+
+        for (const [k, v] of entries) {
+          const key = k.trim().toLowerCase();
+          if (
+            !nameVal &&
+            (key.includes("name") || key.includes("customer") || key === "full_name")
+          ) {
+            nameVal = String(v ?? "").trim();
+          }
+          if (
+            !phoneVal &&
+            (key.includes("mobile") ||
+              key.includes("phone") ||
+              key.includes("whatsapp") ||
+              key.includes("contact") ||
+              key.includes("number"))
+          ) {
+            phoneVal = v;
+          }
+        }
+
+        // Fallback if headers weren't standard: col 0 = name, col 1 = phone
+        if (!phoneVal && entries.length >= 2) {
+          nameVal = nameVal || String(entries[0][1] ?? "").trim();
+          phoneVal = entries[1][1];
+        }
+
+        const normalized = normalizeImportedPhone(phoneVal);
+        if (!normalized || seenPhones.has(normalized)) continue;
+        seenPhones.add(normalized);
+        parsed.push({
+          name: nameVal || "Friend",
+          phone: normalized,
+        });
+      }
+
+      if (parsed.length === 0) {
+        setError(
+          "No valid mobile numbers found in that file. Make sure it has 'Name' and 'Mobile Number' columns."
+        );
+        return;
+      }
+
+      const fallbackName = file.name.replace(/\.(xlsx|xls|csv)$/i, "");
+      const listRecord: ImportedContactList = {
+        id: `list_${Date.now()}`,
+        listName: newListName.trim() || fallbackName || "Imported Contacts",
+        contacts: parsed,
+        createdAt: new Date().toISOString(),
+      };
+
+      await saveImportedContactList(listRecord);
+      setImportedLists((prev) => [listRecord, ...prev]);
+      setActiveListId(listRecord.id);
+      setNewListName("");
+      onNotify(
+        `Imported ${parsed.length} contact${parsed.length === 1 ? "" : "s"} into "${listRecord.listName}"!`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not read Excel/CSV file. Please upload a valid .xlsx, .xls, or .csv file."
+      );
+    } finally {
+      setImportingExcel(false);
+      if (excelInputRef.current) excelInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveImportedContact = async (phoneToRemove: string) => {
+    if (!activeImportedList) return;
+    const updated: ImportedContactList = {
+      ...activeImportedList,
+      contacts: activeImportedList.contacts.filter(
+        (c) => c.phone !== phoneToRemove
+      ),
+    };
+    await saveImportedContactList(updated);
+    setImportedLists((prev) =>
+      prev.map((l) => (l.id === updated.id ? updated : l))
+    );
+  };
+
+  const handleDeleteContactList = async (id: string) => {
+    await deleteImportedContactList(id);
+    setImportedLists((prev) => {
+      const next = prev.filter((l) => l.id !== id);
+      if (activeListId === id) setActiveListId(next[0]?.id || "");
+      return next;
+    });
+    onNotify("Deleted imported contact list.");
+  };
+
+  const effectiveTargetCount =
+    audience === "imported"
+      ? activeImportedList?.contacts.length || 0
+      : targetedCustomers.length;
+
   const handleSend = async (isTest: boolean) => {
     setError("");
     if (!message.trim() || !offerDetails.trim() || !couponCode.trim()) {
@@ -141,8 +321,12 @@ export function WhatsAppPromoPanel({
       setError("Enter a valid WhatsApp number with country code (e.g. +918891256151).");
       return;
     }
-    if (!isTest && targetedCustomers.length === 0) {
-      setError("No eligible customers with WhatsApp numbers match the selected audience.");
+    if (!isTest && effectiveTargetCount === 0) {
+      setError(
+        audience === "imported"
+          ? "Upload or select an External Contacts Excel list with at least 1 valid number."
+          : "No eligible customers with WhatsApp numbers match the selected audience."
+      );
       return;
     }
 
@@ -158,9 +342,15 @@ export function WhatsAppPromoPanel({
           couponCode: couponCode.trim().toUpperCase(),
           audience,
           customerIds: audience === "selected" ? selectedIds : undefined,
+          customRecipients:
+            audience === "imported"
+              ? activeImportedList?.contacts || []
+              : undefined,
+          importedListName:
+            audience === "imported" ? activeImportedList?.listName : undefined,
           testPhone: isTest ? testPhone.trim() : undefined,
         },
-        targetedCustomers.length,
+        effectiveTargetCount,
         adminEmail
       );
 
@@ -399,20 +589,21 @@ export function WhatsAppPromoPanel({
               3. Select Target Audience
             </h3>
 
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
               {(
                 [
                   { id: "all", label: "All Active" },
                   { id: "with_orders", label: "With Orders" },
                   { id: "repeat", label: "Repeat Buyers" },
                   { id: "selected", label: "Pick Customers" },
+                  { id: "imported", label: "External Contacts" },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setAudience(opt.id)}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition cursor-pointer ${
                     audience === opt.id
                       ? "border-[#211A16] bg-[#211A16] text-white"
                       : "border-[#E0D7CB] bg-[#FAF8F5] text-[#4A3F37] hover:border-[#A98B5E]"
@@ -422,6 +613,161 @@ export function WhatsAppPromoPanel({
                 </button>
               ))}
             </div>
+
+            {audience === "imported" && (
+              <div className="space-y-3 rounded-xl border border-[#E5DED4] bg-[#FAF8F5] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#211A16] flex items-center gap-1.5">
+                      <FileSpreadsheet className="w-4 h-4 text-[#A98B5E]" />
+                      External Contact Lists (Excel / CSV)
+                    </p>
+                    <p className="text-[11px] text-[#6B5D52]">
+                      Import an Excel (.xlsx / .xls) or CSV file with <strong>Name</strong> &amp; <strong>Mobile Number</strong> columns.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSampleExcel}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#D8CFC4] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#211A16] hover:border-[#211A16] cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#A98B5E]" />
+                    Sample Excel
+                  </button>
+                </div>
+
+                {/* Upload New Excel List */}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={newListName}
+                    onChange={(e) => setNewListName(e.target.value)}
+                    placeholder="List name (e.g. Kozhikode VIP, Offline Buyers)"
+                    className="flex-1 rounded-lg border border-[#E0D7CB] bg-white px-3 py-2 text-xs text-[#211A16] focus:border-[#A98B5E] focus:outline-none"
+                  />
+                  <label className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#211A16] px-4 py-2 text-xs font-medium text-white hover:bg-[#3A2E27] cursor-pointer shrink-0">
+                    {importingExcel ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Importing...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5 text-[#A98B5E]" />
+                        Import Excel / CSV
+                      </>
+                    )}
+                    <input
+                      ref={excelInputRef}
+                      type="file"
+                      accept=".xlsx,.xls,.csv"
+                      className="hidden"
+                      onChange={handleExcelUpload}
+                    />
+                  </label>
+                </div>
+
+                {/* Saved External Lists Pills */}
+                {importedLists.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7A6B5F]">
+                      Saved External Lists ({importedLists.length})
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {importedLists.map((list) => {
+                        const isActive = list.id === activeListId;
+                        return (
+                          <div
+                            key={list.id}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${
+                              isActive
+                                ? "border-[#211A16] bg-[#211A16] text-white"
+                                : "border-[#DFD6CB] bg-white text-[#211A16]"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setActiveListId(list.id)}
+                              className="font-medium cursor-pointer"
+                            >
+                              {list.listName}{" "}
+                              <span
+                                className={
+                                  isActive ? "text-[#D8B986]" : "text-[#7A6B5F]"
+                                }
+                              >
+                                ({list.contacts.length})
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteContactList(list.id)}
+                              title="Delete list"
+                              className={`p-0.5 rounded hover:text-red-400 cursor-pointer ${
+                                isActive ? "text-white/70" : "text-neutral-400"
+                              }`}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active List Contacts Preview */}
+                {activeImportedList && (
+                  <div className="rounded-lg border border-[#E0D7CB] bg-white p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-[#211A16]">
+                        {activeImportedList.listName} —{" "}
+                        {activeImportedList.contacts.length} contact
+                        {activeImportedList.contacts.length === 1 ? "" : "s"}
+                      </span>
+                      <div className="relative w-48">
+                        <Search className="pointer-events-none absolute left-2 top-2 h-3 w-3 text-[#8B7D70]" />
+                        <input
+                          type="text"
+                          value={importedSearch}
+                          onChange={(e) => setImportedSearch(e.target.value)}
+                          placeholder="Filter contacts..."
+                          className="w-full rounded border border-[#E0D7CB] py-1 pl-6 pr-2 text-[11px]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="max-h-40 divide-y divide-neutral-100 overflow-y-auto">
+                      {filteredImportedContacts.map((c) => (
+                        <div
+                          key={c.phone}
+                          className="flex items-center justify-between py-1.5 text-xs"
+                        >
+                          <span className="font-medium text-[#211A16]">
+                            {c.name}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px] text-[#6B5D52]">
+                              {c.phone}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleRemoveImportedContact(c.phone)
+                              }
+                              title="Remove contact"
+                              className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {audience === "selected" && (
               <div className="rounded-lg border border-[#E5DED4] bg-[#FAF8F5] p-3">
@@ -504,15 +850,23 @@ export function WhatsAppPromoPanel({
               <p className="text-xs text-[#5B4F46]">
                 Ready to send to{" "}
                 <span className="font-semibold text-[#211A16]">
-                  {targetedCustomers.length}
+                  {effectiveTargetCount}
                 </span>{" "}
-                eligible WhatsApp customer{targetedCustomers.length === 1 ? "" : "s"}.
+                eligible WhatsApp{" "}
+                {audience === "imported"
+                  ? `external contact${effectiveTargetCount === 1 ? "" : "s"}${
+                      activeImportedList
+                        ? ` (${activeImportedList.listName})`
+                        : ""
+                    }`
+                  : `customer${effectiveTargetCount === 1 ? "" : "s"}`}
+                .
               </p>
               <button
                 type="button"
                 onClick={() => handleSend(false)}
-                disabled={sending || sendingTest || targetedCustomers.length === 0}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#211A16] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-[#3A2E27] disabled:opacity-50"
+                disabled={sending || sendingTest || effectiveTargetCount === 0}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#211A16] px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-white transition hover:bg-[#3A2E27] cursor-pointer disabled:opacity-50"
               >
                 {sending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

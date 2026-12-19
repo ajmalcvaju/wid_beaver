@@ -118,7 +118,9 @@ export function InventoryManagementPanel({
   async function handleAdjustSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!adjustTarget) return;
-    const qtyDelta = Math.trunc(Number(delta));
+    let qtyDelta = Math.trunc(Number(delta));
+    if (moveType === "restock") qtyDelta = Math.abs(qtyDelta);
+    if (moveType === "damaged") qtyDelta = -Math.abs(qtyDelta);
     if (!qtyDelta || !reason.trim()) return;
     setSaving(true);
     try {
@@ -397,43 +399,116 @@ export function InventoryManagementPanel({
                 </label>
                 <select
                   value={moveType}
-                  onChange={(e) => setMoveType(e.target.value as InventoryMovementType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as InventoryMovementType;
+                    setMoveType(nextType);
+                    const cur = Math.trunc(Number(delta || 0)) || 1;
+                    if (nextType === "restock") {
+                      setDelta(String(Math.abs(cur)));
+                    } else if (nextType === "damaged") {
+                      setDelta(String(-Math.abs(cur)));
+                    }
+                  }}
                   className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-xs"
                 >
-                  <option value="restock">New Stock / Restock</option>
-                  <option value="manual_adjustment">Manual Adjustment</option>
-                  <option value="damaged">Damaged / Write-off</option>
+                  <option value="restock">New Stock / Restock (+)</option>
+                  <option value="manual_adjustment">Manual Adjustment (+ / -)</option>
+                  <option value="damaged">Damaged / Write-off (-)</option>
                 </select>
               </div>
               <div>
                 <label className="block text-[11px] text-neutral-600 mb-1">
-                  Quantity Change (+ or -)
+                  {moveType === "restock"
+                    ? "Quantity to Add"
+                    : moveType === "damaged"
+                    ? "Quantity to Remove"
+                    : "Quantity Change (+ or -)"}
                 </label>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setDelta(String(Number(delta || 0) - 5))}
-                    className="p-2 border rounded-lg hover:bg-neutral-100"
+                    onClick={() => {
+                      const cur = Math.trunc(Number(delta || 0));
+                      if (moveType === "restock") {
+                        setDelta(String(Math.max(1, cur - 1)));
+                      } else if (moveType === "damaged") {
+                        setDelta(String(Math.max(-adjustTarget.variant.inventory, cur - 1)));
+                      } else {
+                        setDelta(String(Math.max(-adjustTarget.variant.inventory, cur - 1)));
+                      }
+                    }}
+                    className="p-2 border border-neutral-300 rounded-lg hover:bg-neutral-100 cursor-pointer"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
                   <input
                     type="number"
                     required
+                    min={
+                      moveType === "restock"
+                        ? 1
+                        : -adjustTarget.variant.inventory
+                    }
+                    max={moveType === "damaged" ? -1 : undefined}
                     value={delta}
                     onChange={(e) => setDelta(e.target.value)}
                     className="w-full px-2 py-2 border border-neutral-300 rounded-lg text-xs text-center font-semibold"
                   />
                   <button
                     type="button"
-                    onClick={() => setDelta(String(Number(delta || 0) + 5))}
-                    className="p-2 border rounded-lg hover:bg-neutral-100"
+                    onClick={() => {
+                      const cur = Math.trunc(Number(delta || 0));
+                      if (moveType === "damaged") {
+                        setDelta(String(Math.min(-1, cur + 1)));
+                      } else {
+                        setDelta(String(cur + 1));
+                      }
+                    }}
+                    className="p-2 border border-neutral-300 rounded-lg hover:bg-neutral-100 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
             </div>
+
+            {/* Live Stock Calculation Preview */}
+            {(() => {
+              const rawDelta = Math.trunc(Number(delta || 0));
+              const effectiveDelta =
+                moveType === "restock"
+                  ? Math.abs(rawDelta)
+                  : moveType === "damaged"
+                  ? -Math.abs(rawDelta)
+                  : rawDelta;
+              const projected = Math.max(
+                0,
+                adjustTarget.variant.inventory + effectiveDelta
+              );
+              return (
+                <div className="rounded-lg bg-neutral-50 border border-neutral-200 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                  <span className="text-neutral-600">
+                    Current: <strong className="text-neutral-900">{adjustTarget.variant.inventory}</strong>
+                    {" "}
+                    <span
+                      className={`font-semibold ${
+                        effectiveDelta > 0
+                          ? "text-emerald-700"
+                          : effectiveDelta < 0
+                          ? "text-red-600"
+                          : "text-neutral-500"
+                      }`}
+                    >
+                      ({effectiveDelta > 0 ? `+${effectiveDelta}` : effectiveDelta})
+                    </span>
+                  </span>
+                  <span className="text-neutral-800">
+                    New Stock:{" "}
+                    <strong className="text-sm text-[#211A16]">{projected}</strong>
+                  </span>
+                </div>
+              );
+            })()}
             <div>
               <label className="block text-[11px] text-neutral-600 mb-1">
                 Audit Reason *

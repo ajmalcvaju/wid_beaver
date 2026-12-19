@@ -49,10 +49,11 @@ export function BannerPreview({ banner, products }: BannerPreviewProps) {
       </div>
 
       <div className="rounded-xl border border-neutral-200 bg-neutral-100 p-3 flex justify-center overflow-hidden">
-        {!banner.desktopImage ? (
+        {!banner.desktopImage &&
+        !(banner.mediaSlides && banner.mediaSlides.some((s) => s.desktopUrl.trim())) ? (
           <div className="w-full h-[260px] flex flex-col items-center justify-center text-center text-neutral-400 text-xs border-2 border-dashed border-neutral-300 rounded-lg bg-white">
-            <p className="font-medium text-neutral-600">No banner image yet</p>
-            <p className="mt-1">Upload a desktop image to see the live preview</p>
+            <p className="font-medium text-neutral-600">No banner media yet</p>
+            <p className="mt-1">Upload an image or video slide to see the live preview</p>
           </div>
         ) : (
           <div
@@ -71,11 +72,13 @@ export function BannerPreview({ banner, products }: BannerPreviewProps) {
       </div>
 
       <p className="text-[11px] text-neutral-500">
-        {mode === "desktop"
-          ? "Desktop view (recommended 1920 × 650 px)"
+        {banner.mediaSlides && banner.mediaSlides.length > 1
+          ? `Slider preview (${banner.mediaSlides.length} slides · ${mode === "desktop" ? "Desktop" : "Mobile"} view)`
+          : mode === "desktop"
+          ? "Desktop view (recommended 1920 × 650 px · Image or Video)"
           : banner.mobileImage
-          ? "Mobile view (using dedicated mobile image · recommended 768 × 900 px)"
-          : "Mobile view (no mobile image uploaded — gracefully falling back to desktop image)"}
+          ? "Mobile view (using dedicated mobile media · recommended 768 × 900 px)"
+          : "Mobile view (no mobile media uploaded — gracefully falling back to desktop media)"}
       </p>
     </div>
   );

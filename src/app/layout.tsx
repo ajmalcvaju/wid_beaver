@@ -2,11 +2,7 @@ import type { Metadata } from "next";
 import { Playfair_Display, Inter } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/context/StoreContext";
-import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
-import { Header } from "@/components/layout/Header";
-import { Footer } from "@/components/layout/Footer";
-import { GlobalOverlays } from "@/components/layout/GlobalOverlays";
-import { GlobalRouteBanners } from "@/components/banners/GlobalRouteBanners";
+import { StorefrontShell } from "@/components/layout/StorefrontShell";
 import {
   buildMetadata,
   getOrganizationJsonLd,
@@ -74,16 +70,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(webJsonLd) }}
         />
         <StoreProvider>
-          <AnnouncementBar />
-          <Header />
-          <main className="flex-1">
-            <GlobalRouteBanners position="top" />
-            {children}
-            <GlobalRouteBanners position="middle" />
-            <GlobalRouteBanners position="bottom" />
-          </main>
-          <Footer />
-          <GlobalOverlays />
+          <StorefrontShell>{children}</StorefrontShell>
         </StoreProvider>
       </body>
     </html>

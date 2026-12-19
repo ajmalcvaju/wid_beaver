@@ -46,9 +46,9 @@ export function Header() {
           <Link
             href="/"
             aria-label="WildBeaver Home"
-            className="inline-flex items-center justify-center bg-[#FFFFFF] px-3 sm:px-5 py-1 sm:py-1.5 rounded-[3px] shadow-[0_4px_18px_rgba(33,26,22,0.08)] hover:shadow-[0_6px_22px_rgba(33,26,22,0.12)] transition-shadow"
+            className="inline-flex items-center justify-center bg-[#FFFFFF] px-4 sm:px-6 py-1 sm:py-1.5 rounded-[3px] shadow-[0_4px_18px_rgba(33,26,22,0.08)] hover:shadow-[0_6px_22px_rgba(33,26,22,0.12)] transition-shadow"
           >
-            <WildBeaverMark variant="dark" />
+            <WildBeaverMark variant="dark" layout="stacked" />
           </Link>
         </div>
 
