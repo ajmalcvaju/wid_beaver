@@ -1,1 +1,2 @@
-export { POST, runtime } from "@/app/api/shipping/shiprocket/webhook/route";
+export const runtime = "nodejs";
+export { POST } from "@/app/api/shipping/shiprocket/webhook/route";
