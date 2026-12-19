@@ -166,6 +166,9 @@ export interface Order {
   statusHistory?: OrderStatusHistoryEntry[];
   invoiceNumber?: string;
   shipmentId?: string;
+  shiprocketOrderId?: number;
+  shiprocketShipmentId?: number;
+  shippingLabelUrl?: string;
   trackingNumber?: string;
   trackingUrl?: string;
   shippingCarrier?: string;

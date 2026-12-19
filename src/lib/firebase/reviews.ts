@@ -6,6 +6,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  setDoc,
   where,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -103,19 +104,16 @@ export async function fetchReviewSettings(): Promise<ReviewSettings> {
 export async function updateReviewSettings(
   settings: ReviewSettings
 ): Promise<ReviewSettings> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<{ settings: ReviewSettings }, ReviewSettings>(
-      functions,
-      "adminUpdateReviewSettings"
-    );
-    const { data } = await fn({ settings });
-    return data;
-  }
-
   const updated: ReviewSettings = {
     ...settings,
     updatedAt: new Date().toISOString(),
   };
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, "review_settings", "config"), updated, { merge: true });
+    return updated;
+  }
+
   writeLocal(LOCAL_REVIEW_SETTINGS_KEY, updated, SETTINGS_EVENT);
   return updated;
 }
@@ -254,20 +252,34 @@ export async function checkReviewEligibility(
     };
   }
 
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<{ productId: string }, ReviewEligibilityResult>(
-      functions,
-      "verifyReviewEligibility"
+  // Check existing review directly in Firestore (when configured) or local fallback
+  let existing: ProductReview | undefined;
+  if (isFirebaseConfigured && db) {
+    try {
+      const existingSnap = await getDocs(
+        query(
+          collection(db, "product_reviews"),
+          where("customerId", "==", user.uid),
+          where("productId", "==", productId)
+        )
+      );
+      if (!existingSnap.empty) {
+        const first = existingSnap.docs[0];
+        existing = {
+          id: first.id,
+          ...(first.data() as Omit<ProductReview, "id">),
+        };
+      }
+    } catch {
+      // ignore read errors and continue eligibility check
+    }
+  } else {
+    const allReviews = readLocal<ProductReview[]>(LOCAL_REVIEWS_KEY, []);
+    existing = allReviews.find(
+      (r) => r.customerId === user.uid && r.productId === productId
     );
-    const { data } = await fn({ productId });
-    return data;
   }
 
-  // Local mirror of server-side verification workflow
-  const allReviews = readLocal<ProductReview[]>(LOCAL_REVIEWS_KEY, []);
-  const existing = allReviews.find(
-    (r) => r.customerId === user.uid && r.productId === productId
-  );
   if (existing) {
     return {
       eligible: false,

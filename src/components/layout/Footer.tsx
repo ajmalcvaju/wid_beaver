@@ -129,16 +129,19 @@ export function Footer() {
             </p>
             <form
               onSubmit={handleNewsletter}
+              autoComplete="off"
               className="mt-5 flex items-center border-b border-[#524841] pb-2"
             >
               <input
                 type="email"
+                name="newsletter_email"
+                autoComplete="off"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Enter email address"
                 aria-label="Email address"
-                className="w-full bg-transparent text-[12px] text-[#F8F5F0] placeholder-[#8A8077] focus:outline-none pr-2"
+                className="wb-footer-input w-full bg-transparent text-[12px] text-[#F8F5F0] placeholder-[#8A8077] focus:outline-none pr-2"
               />
               <button
                 type="submit"

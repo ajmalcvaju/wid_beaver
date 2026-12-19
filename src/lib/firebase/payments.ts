@@ -1,14 +1,14 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   orderBy,
   query,
   setDoc,
   where,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { db, functions, isFirebaseConfigured } from "./client";
+import { auth, db, isFirebaseConfigured } from "./client";
 import { appendLocalAuditLog } from "./customers";
 import type {
   Order,
@@ -110,25 +110,75 @@ export async function adminUpdateOrderStatusClient(params: {
   customTrackingUrl?: string;
   adminUid: string;
 }): Promise<{ whatsappSent?: boolean; whatsappError?: string }> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<
-      Record<string, unknown>,
-      { whatsappSent?: boolean; whatsappError?: string }
-    >(functions, "adminUpdateOrderStatus");
-    const { data } = await fn({
-      orderId: params.orderId,
-      status: params.status,
+  if (isFirebaseConfigured && db) {
+    const orderRef = doc(db, "orders", params.orderId);
+    const snap = await getDoc(orderRef);
+    if (!snap.exists()) {
+      return { whatsappSent: false, whatsappError: "Order not found." };
+    }
+    const existing = snap.data() as Order;
+    const nowIso = new Date().toISOString();
+    const historyEntry = {
+      previousStatus: existing.status,
+      newStatus: params.status,
+      changedBy: params.adminUid,
+      changedAt: nowIso,
       remarks: params.remarks || "",
-      trackingNumber: params.trackingNumber,
-      shippingCarrier: params.shippingCarrier,
-      estimatedDeliveryDate: params.estimatedDeliveryDate,
-      sendWhatsApp: params.sendWhatsApp,
-      customTrackingUrl: params.customTrackingUrl,
-    });
-    return {
-      whatsappSent: data?.whatsappSent,
-      whatsappError: data?.whatsappError,
     };
+
+    await setDoc(
+      orderRef,
+      {
+        status: params.status,
+        statusHistory: [...(existing.statusHistory || []), historyEntry],
+        ...(params.trackingNumber !== undefined
+          ? { trackingNumber: params.trackingNumber }
+          : {}),
+        ...(params.shippingCarrier !== undefined
+          ? { shippingCarrier: params.shippingCarrier }
+          : {}),
+        ...(params.estimatedDeliveryDate !== undefined
+          ? { estimatedDeliveryDate: params.estimatedDeliveryDate }
+          : {}),
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    if (params.sendWhatsApp !== false && auth?.currentUser) {
+      try {
+        const idToken = await auth.currentUser.getIdToken();
+        const phone = existing.shippingAddress?.phone || "";
+        const res = await fetch("/api/whatsapp/order-update/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            phone,
+            orderNumber: existing.orderNumber,
+            status: params.status,
+            trackingUrl: params.customTrackingUrl || "",
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          whatsappSent?: boolean;
+          whatsappError?: string;
+        };
+        return {
+          whatsappSent: data.whatsappSent,
+          whatsappError: data.whatsappError,
+        };
+      } catch (err) {
+        return {
+          whatsappSent: false,
+          whatsappError: (err as Error).message,
+        };
+      }
+    }
+
+    return { whatsappSent: false };
   }
 
   const orders = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
@@ -187,18 +237,39 @@ export async function adminUpdatePaymentStatusClient(params: {
   remarks?: string;
   adminUid: string;
 }): Promise<void> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<Record<string, unknown>, Record<string, unknown>>(
-      functions,
-      "adminUpdatePaymentStatus"
+  if (isFirebaseConfigured && db) {
+    const payRef = doc(db, "payments", params.paymentId);
+    const snap = await getDoc(payRef);
+    if (!snap.exists()) return;
+    const target = snap.data() as PaymentRecord;
+    const nowIso = new Date().toISOString();
+    const nextPaid = params.amountPaid ?? target.amountPaid;
+    const nextRefund = params.refundAmount ?? target.refundAmount;
+
+    await setDoc(
+      payRef,
+      {
+        paymentStatus: params.paymentStatus,
+        amountPaid: nextPaid,
+        refundAmount: nextRefund,
+        notes: params.remarks || target.notes || "",
+        updatedAt: nowIso,
+      },
+      { merge: true }
     );
-    await fn({
-      paymentId: params.paymentId,
-      paymentStatus: params.paymentStatus,
-      amountPaid: params.amountPaid,
-      refundAmount: params.refundAmount,
-      remarks: params.remarks || "",
-    });
+
+    if (target.orderId) {
+      await setDoc(
+        doc(db, "orders", target.orderId),
+        {
+          paymentStatus: params.paymentStatus,
+          amountPaid: nextPaid,
+          refundAmount: nextRefund,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
     return;
   }
 

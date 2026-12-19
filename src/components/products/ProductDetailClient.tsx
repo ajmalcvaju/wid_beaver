@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Heart,
   Star,
   Ruler,
   ShieldCheck,
@@ -18,6 +17,9 @@ import {
   Tag,
   ArrowUpRight,
   Sparkles,
+  Copy,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import type { Product, Review, TeeSize } from "@/types/ecommerce";
 import { SIZE_CHART } from "@/data/seed";
@@ -25,6 +27,8 @@ import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/format";
 import { ProductCard } from "@/components/products/ProductCard";
 import { PageBannerSlot } from "@/components/banners/PageBannerSlot";
+import { subscribeApprovedProductReviews } from "@/lib/firebase/reviews";
+import type { ProductReview } from "@/types/review";
 
 const ProductReviewsSection = dynamic(
   () =>
@@ -45,7 +49,7 @@ export function ProductDetailClient({
   relatedProducts: initialRelated,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const { addToCart, toggleWishlist, isWishlisted, products, coupons } = useStore();
+  const { addToCart, products, coupons } = useStore();
 
   const product =
     products.find((p) => p.id === initialProduct.id || p.slug === initialProduct.slug) ||
@@ -64,9 +68,25 @@ export function ProductDetailClient({
   );
   const [quantity, setQuantity] = useState(1);
   const [sizeChartOpen, setSizeChartOpen] = useState(false);
+  const [liveReviews, setLiveReviews] = useState<ProductReview[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeApprovedProductReviews(product.id, (list) => {
+      setLiveReviews(list);
+    });
+    return () => unsub();
+  }, [product.id]);
+
+  const liveReviewCount = liveReviews.length;
+  const liveAvgRating =
+    liveReviewCount > 0
+      ? liveReviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+        liveReviewCount
+      : 0;
   const [zoomOpen, setZoomOpen] = useState(false);
   const [shareFeedback, setShareFeedback] = useState("");
-  const [copiedOffer, setCopiedOffer] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [showAllOffers, setShowAllOffers] = useState(false);
 
   const findVariant = (size: TeeSize, colorName: string) =>
     product.variants.find((v) => v.size === size && v.color === colorName) ||
@@ -76,7 +96,6 @@ export function ProductDetailClient({
     findVariant(selectedSize, selectedColor) || product.variants[0];
   const currentPrice = activeVariant?.price ?? product.price;
   const inStock = activeVariant ? activeVariant.inventory > 0 : false;
-  const wishlisted = isWishlisted(product.id);
   const discountPct =
     product.compareAtPrice && product.compareAtPrice > currentPrice
       ? Math.round(
@@ -85,33 +104,40 @@ export function ProductDetailClient({
         )
       : 0;
 
-  // Compute best active offer dynamically from store coupons
-  const bestCoupon =
-    coupons
-      .filter((c) => c.active)
-      .sort((a, b) => {
-        const discA =
-          a.type === "percentage"
-            ? Math.round((currentPrice * a.value) / 100)
-            : a.value;
-        const discB =
-          b.type === "percentage"
-            ? Math.round((currentPrice * b.value) / 100)
-            : b.value;
-        return discB - discA;
-      })[0] || null;
+  // Compute all active, non-expired coupons dynamically
+  const activeCoupons = coupons
+    .filter((c) => {
+      if (!c.active) return false;
+      if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return false;
+      return true;
+    })
+    .map((c) => {
+      const minOrder = Number(c.minOrderAmount || 0);
+      const eligibleNow = currentPrice >= minOrder;
+      const discountAmount =
+        c.type === "percentage"
+          ? Math.round((currentPrice * c.value) / 100)
+          : c.value;
+      const effectivePrice = Math.max(1, currentPrice - discountAmount);
+      return {
+        ...c,
+        minOrder,
+        eligibleNow,
+        discountAmount,
+        effectivePrice,
+      };
+    })
+    .sort((a, b) => {
+      if (a.eligibleNow !== b.eligibleNow) return a.eligibleNow ? -1 : 1;
+      return b.discountAmount - a.discountAmount;
+    });
 
-  const bestDiscount = bestCoupon
-    ? bestCoupon.type === "percentage"
-      ? Math.round((currentPrice * bestCoupon.value) / 100)
-      : bestCoupon.value
-    : Math.round(currentPrice * 0.1);
-  const bestPrice = Math.max(1, currentPrice - bestDiscount);
-  const bestOfferText = bestCoupon
-    ? bestCoupon.type === "percentage"
-      ? `USE CODE ${bestCoupon.code} & GET ${bestCoupon.value}% OFF`
-      : `USE CODE ${bestCoupon.code} & GET ${formatPrice(bestCoupon.value)} OFF`
-    : "BUY 2+ TEES & SAVE ON COMBO PACKS";
+  const bestCoupon = activeCoupons[0] || null;
+  const extraCoupons = activeCoupons.slice(1);
+  const bestPrice =
+    bestCoupon && bestCoupon.eligibleNow
+      ? bestCoupon.effectivePrice
+      : currentPrice;
 
   async function handleShare() {
     if (typeof window === "undefined") return;
@@ -135,12 +161,11 @@ export function ProductDetailClient({
     }
   }
 
-  async function handleCopyOfferCode() {
-    if (!bestCoupon) return;
+  async function handleCopyOfferCode(code: string) {
     try {
-      await navigator.clipboard.writeText(bestCoupon.code);
-      setCopiedOffer(true);
-      setTimeout(() => setCopiedOffer(false), 2000);
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 2000);
     } catch {
       // ignore
     }
@@ -232,20 +257,34 @@ export function ProductDetailClient({
               {product.name}
             </h1>
 
-            {/* Rating */}
-            <div className="mt-3 flex items-center gap-2 text-[12px] text-[#6B5F56]">
+            {/* Dynamic Live Rating from Approved Product Reviews */}
+            <a
+              href="#product-reviews"
+              className="mt-3 inline-flex items-center gap-2 text-[12px] text-[#6B5F56] hover:text-[#211A16] transition-colors"
+            >
               <div className="flex items-center gap-0.5 text-[#A98B5E]">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star
-                    key={i}
-                    className="w-3.5 h-3.5 fill-[#A98B5E] text-[#A98B5E]"
-                  />
-                ))}
+                {Array.from({ length: 5 }).map((_, i) => {
+                  const filled = liveReviewCount > 0 && i < Math.round(liveAvgRating);
+                  return (
+                    <Star
+                      key={i}
+                      className={`w-3.5 h-3.5 ${
+                        filled
+                          ? "fill-[#A98B5E] text-[#A98B5E]"
+                          : "fill-transparent text-[#C8BFB4]"
+                      }`}
+                    />
+                  );
+                })}
               </div>
               <span>
-                {product.rating.toFixed(1)} ({product.reviewCount} reviews)
+                {liveReviewCount > 0
+                  ? `${liveAvgRating.toFixed(1)} (${liveReviewCount} ${
+                      liveReviewCount === 1 ? "review" : "reviews"
+                    })`
+                  : "No reviews yet"}
               </span>
-            </div>
+            </a>
 
             {/* Price + Share Row */}
             <div className="mt-5 flex items-center justify-between gap-3">
@@ -286,77 +325,150 @@ export function ProductDetailClient({
               {product.description}
             </p>
 
-            {/* OFFERS Section (Styled in WildBeaver Warm Ivory / Espresso / Gold Theme) */}
-            <div className="mt-6 space-y-3">
-              <p className="text-[11px] tracking-[0.14em] uppercase text-[#211A16] font-semibold">
-                OFFERS
-              </p>
+            {/* OFFERS Section */}
+            <div className="mt-6 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] tracking-[0.14em] uppercase text-[#211A16] font-semibold inline-flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[#A98B5E]" />
+                  Available Offers
+                </p>
+                <Link
+                  href="/collections/combos"
+                  className="inline-flex items-center gap-1 text-[10.5px] tracking-[0.1em] uppercase font-medium text-[#6B5F56] hover:text-[#211A16] transition-colors"
+                >
+                  Combo Packs
+                  <ArrowUpRight className="w-3 h-3 text-[#A98B5E]" />
+                </Link>
+              </div>
 
-              <div className="relative pt-2.5">
-                <span className="absolute top-0 left-3.5 z-10 inline-flex items-center gap-1 rounded-full bg-[#211A16] text-[#F8F5F0] border border-[#A98B5E]/40 px-3 py-0.5 text-[10px] tracking-[0.1em] uppercase font-medium">
-                  Best Offer
-                </span>
-
-                <div className="rounded-[10px] border border-[#D8CFC4] bg-[#F8F5F0] px-4 py-4 flex flex-wrap items-center justify-between gap-3 shadow-[0_2px_10px_rgba(33,26,22,0.04)]">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {/* Overlapping circular mini thumbnails */}
-                    <div className="flex -space-x-2.5 shrink-0">
-                      <div className="relative w-9 h-9 rounded-full overflow-hidden border-2 border-[#FFFFFF] bg-[#E2D9CE]">
-                        <Image
-                          src={product.images[0]}
-                          alt={product.name}
-                          fill
-                          sizes="36px"
-                          className="object-cover"
-                        />
+              {bestCoupon ? (
+                <div className="rounded-xl border border-[#DFD6CB] bg-[#FFFFFF] overflow-hidden shadow-[0_2px_12px_rgba(33,26,22,0.04)]">
+                  {/* Primary / Best Offer */}
+                  <div className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-lg bg-[#FAF3E6] border border-[#E7D5B4] flex items-center justify-center shrink-0 mt-0.5">
+                        <Sparkles className="w-4 h-4 text-[#A98B5E]" />
                       </div>
-                      {relatedProducts[0]?.images[0] && (
-                        <div className="relative w-9 h-9 rounded-full overflow-hidden border-2 border-[#FFFFFF] bg-[#E2D9CE]">
-                          <Image
-                            src={relatedProducts[0].images[0]}
-                            alt={relatedProducts[0].name}
-                            fill
-                            sizes="36px"
-                            className="object-cover"
-                          />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-full bg-[#211A16] text-[#F8F5F0] text-[9px] font-semibold tracking-[0.12em] uppercase">
+                            Best Offer
+                          </span>
+                          {bestCoupon.eligibleNow ? (
+                            <span className="text-[13.5px] font-semibold text-[#211A16]">
+                              Get at {formatPrice(bestCoupon.effectivePrice)}
+                            </span>
+                          ) : (
+                            <span className="text-[13.5px] font-semibold text-[#211A16]">
+                              {bestCoupon.type === "percentage"
+                                ? `Flat ${bestCoupon.value}% OFF`
+                                : `Flat ${formatPrice(bestCoupon.value)} OFF`}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11.5px] text-[#6B5F56]">
+                          Use code{" "}
+                          <strong className="text-[#211A16] font-semibold">
+                            {bestCoupon.code}
+                          </strong>{" "}
+                          for{" "}
+                          {bestCoupon.type === "percentage"
+                            ? `${bestCoupon.value}% off`
+                            : `${formatPrice(bestCoupon.value)} off`}
+                          {bestCoupon.minOrder > 0
+                            ? ` on orders above ${formatPrice(bestCoupon.minOrder)}`
+                            : " on this tee"}
+                          .
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleCopyOfferCode(bestCoupon.code)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-dashed border-[#A98B5E] bg-[#FAF8F5] text-[11px] font-semibold tracking-[0.12em] uppercase text-[#211A16] hover:bg-[#211A16] hover:text-[#F8F5F0] hover:border-[#211A16] transition-all cursor-pointer shrink-0"
+                    >
+                      {copiedCode === bestCoupon.code ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5 text-[#A98B5E]" />
+                          {bestCoupon.code}
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Additional Active Offers (Expandable) */}
+                  {extraCoupons.length > 0 && (
+                    <div className="border-t border-[#EFE8DF] bg-[#FAF8F5]">
+                      <button
+                        type="button"
+                        onClick={() => setShowAllOffers((v) => !v)}
+                        className="w-full px-4 py-2.5 flex items-center justify-between text-[11px] font-medium text-[#5C5148] hover:text-[#211A16] cursor-pointer transition-colors"
+                      >
+                        <span>
+                          +{extraCoupons.length} more{" "}
+                          {extraCoupons.length === 1 ? "offer" : "offers"} available at checkout
+                        </span>
+                        {showAllOffers ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      {showAllOffers && (
+                        <div className="px-4 pb-3.5 space-y-2">
+                          {extraCoupons.map((c) => (
+                            <div
+                              key={c.code}
+                              className="rounded-lg bg-[#FFFFFF] border border-[#E5DDD2] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="text-[11.5px] text-[#4A403A]">
+                                <strong className="text-[#211A16]">
+                                  {c.type === "percentage"
+                                    ? `${c.value}% OFF`
+                                    : `${formatPrice(c.value)} OFF`}
+                                </strong>
+                                {c.minOrder > 0
+                                  ? ` · Min order ${formatPrice(c.minOrder)}`
+                                  : " · No minimum order"}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyOfferCode(c.code)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-dashed border-[#D8CFC4] bg-[#FAF8F5] text-[10px] font-semibold tracking-[0.1em] uppercase text-[#211A16] hover:border-[#211A16] cursor-pointer"
+                              >
+                                {copiedCode === c.code ? "Copied ✓" : c.code}
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
-
-                    <div className="min-w-0">
-                      <p className="text-[14px] font-semibold text-[#211A16]">
-                        Get at {formatPrice(bestPrice)}
-                      </p>
-                      <p className="text-[11px] tracking-[0.06em] uppercase text-[#6B5F56] truncate">
-                        {bestOfferText}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {bestCoupon && (
-                      <button
-                        type="button"
-                        onClick={handleCopyOfferCode}
-                        className="px-3 py-1.5 rounded-[6px] border border-[#D8CFC4] bg-[#FFFFFF] text-[10.5px] tracking-[0.1em] uppercase font-medium text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer"
-                      >
-                        {copiedOffer ? "Copied!" : bestCoupon.code}
-                      </button>
-                    )}
-                    <Link
-                      href="/collections/combos"
-                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-[6px] border border-[#211A16] bg-[#FFFFFF] text-[10.5px] tracking-[0.1em] uppercase font-medium text-[#211A16] hover:bg-[#211A16] hover:text-[#FFFFFF] transition-colors"
-                    >
-                      Explore
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
+                  )}
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-[#E5DDD2] bg-[#FAF8F5] px-4 py-3 flex items-center justify-between gap-3 text-[12px] text-[#4A403A]">
+                  <span>
+                    Save more with curated <strong>2-Pack &amp; 3-Pack</strong> heavyweight bundles.
+                  </span>
+                  <Link
+                    href="/collections/combos"
+                    className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#211A16] underline underline-offset-4 shrink-0"
+                  >
+                    Explore
+                  </Link>
+                </div>
+              )}
 
-              <div className="rounded-[8px] bg-[#EAE3DA]/70 border border-[#E2D9CE] px-3.5 py-2 flex items-center justify-center gap-2 text-[11.5px] text-[#211A16]">
-                <Tag className="w-3.5 h-3.5 text-[#A98B5E] shrink-0" />
-                <span>Get Extra Discount At Checkout · UPI, Cards &amp; COD</span>
+              <div className="rounded-lg bg-[#EAE3DA]/60 border border-[#E2D9CE] px-3.5 py-2 flex items-center justify-center gap-2 text-[11.5px] text-[#4A403A]">
+                <Truck className="w-3.5 h-3.5 text-[#A98B5E] shrink-0" />
+                <span>Free Shipping Across India · UPI, Cards &amp; Cash on Delivery</span>
               </div>
             </div>
 
@@ -509,21 +621,6 @@ export function ProductDetailClient({
               >
                 ADD TO BAG
               </button>
-
-              <button
-                type="button"
-                onClick={() => toggleWishlist(product.id)}
-                aria-label="Toggle wishlist"
-                className={`h-12 w-12 shrink-0 border flex items-center justify-center transition-colors cursor-pointer ${
-                  wishlisted
-                    ? "bg-[#211A16] text-[#F8F5F0] border-[#211A16]"
-                    : "bg-[#FFFFFF] text-[#211A16] border-[#D8CFC4] hover:border-[#211A16]"
-                }`}
-              >
-                <Heart
-                  className={`w-[17px] h-[17px] ${wishlisted ? "fill-current" : ""}`}
-                />
-              </button>
             </div>
 
             <button
@@ -576,7 +673,9 @@ export function ProductDetailClient({
         </div>
 
         {/* Verified Purchase Reviews & Ratings System */}
-        <ProductReviewsSection product={product} />
+        <div id="product-reviews" className="scroll-mt-24">
+          <ProductReviewsSection product={product} />
+        </div>
 
         {/* Related Products */}
         {relatedProducts.length > 0 && (

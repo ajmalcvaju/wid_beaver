@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Search, Eye, X, Truck, Clock, MessageSquare, ExternalLink, FileText, Download } from "lucide-react";
 import type { Order, OrderStatus, PaymentStatus } from "@/types/ecommerce";
 import { adminUpdateOrderStatusClient } from "@/lib/firebase/payments";
+import { auth } from "@/lib/firebase/client";
 import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
 import { formatPrice } from "@/lib/format";
 
@@ -62,6 +63,7 @@ export function OrderManagementPanel({
   const [sendWhatsApp, setSendWhatsApp] = useState(true);
   const [customTrackingUrl, setCustomTrackingUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const [shippingViaSR, setShippingViaSR] = useState(false);
 
   const stats = useMemo(() => {
     let revenue = 0;
@@ -139,6 +141,93 @@ export function OrderManagementPanel({
     setCustomTrackingUrl(
       `https://wildbeaver.in/track-order?order=${encodeURIComponent(o.orderNumber)}`
     );
+  }
+
+  async function handleShipViaShiprocket() {
+    if (!selectedOrder || !auth?.currentUser) return;
+    setShippingViaSR(true);
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      const res = await fetch("/api/shipping/shiprocket/ship/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
+          action: "ship",
+          sendWhatsApp,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        awbCode?: string;
+        courierName?: string;
+        labelUrl?: string;
+        shiprocketOrderId?: number;
+        warnings?: string[];
+        whatsappSent?: boolean;
+      };
+      if (!res.ok) {
+        onNotify(`Shiprocket error: ${data.error || "Unable to create shipment"}`);
+        return;
+      }
+      if (data.awbCode) setTrackingNumber(data.awbCode);
+      if (data.courierName) setShippingCarrier(data.courierName);
+      if (data.awbCode) setNewStatus("shipped");
+      await onRefresh();
+      if (data.awbCode) {
+        onNotify(
+          `Shipped via Shiprocket (${data.courierName} · AWB: ${data.awbCode})${
+            data.whatsappSent ? " + WhatsApp sent!" : ""
+          }`
+        );
+      } else {
+        onNotify(
+          `Order #${data.shiprocketOrderId} created in Shiprocket. ${
+            data.warnings?.[0] || "Recharge Shiprocket wallet to assign AWB."
+          }`
+        );
+      }
+    } catch (err) {
+      onNotify(`Shiprocket error: ${(err as Error).message}`);
+    } finally {
+      setShippingViaSR(false);
+    }
+  }
+
+  async function handleDownloadShiprocketLabel() {
+    if (!selectedOrder) return;
+    if (selectedOrder.shippingLabelUrl) {
+      window.open(selectedOrder.shippingLabelUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (!auth?.currentUser) return;
+    setShippingViaSR(true);
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      const res = await fetch("/api/shipping/shiprocket/ship/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
+          action: "label",
+        }),
+      });
+      const data = (await res.json()) as { labelUrl?: string; error?: string };
+      if (!res.ok || !data.labelUrl) {
+        onNotify(`Label error: ${data.error || "Unable to generate PDF label"}`);
+        return;
+      }
+      await onRefresh();
+      window.open(data.labelUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setShippingViaSR(false);
+    }
   }
 
   async function handleSaveStatus(e: React.FormEvent) {
@@ -524,6 +613,52 @@ export function OrderManagementPanel({
                     </p>
                   </div>
                 ))}
+              </div>
+            </div>
+
+            {/* Shiprocket 1-Click Courier Dispatch & PDF Label */}
+            <div className="p-4 rounded-xl border border-[#DFD6CB] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#211A16] flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-[#A98B5E]" />
+                  Shiprocket Courier Dispatch
+                </p>
+                {selectedOrder.shiprocketShipmentId ? (
+                  <p className="text-[11.5px] text-neutral-600">
+                    SR Order #{selectedOrder.shiprocketOrderId} · Shipment #
+                    {selectedOrder.shiprocketShipmentId}
+                    {selectedOrder.trackingNumber
+                      ? ` · AWB: ${selectedOrder.trackingNumber}`
+                      : ""}
+                  </p>
+                ) : (
+                  <p className="text-[11.5px] text-neutral-600">
+                    1-click create order, assign courier AWB, schedule Kozhikode pickup &amp; generate PDF shipping label.
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedOrder.shiprocketShipmentId ? (
+                  <button
+                    type="button"
+                    disabled={shippingViaSR}
+                    onClick={handleDownloadShiprocketLabel}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#211A16] text-white text-[11px] font-medium uppercase tracking-wider px-4 py-2 hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {shippingViaSR ? "Loading Label..." : "Download PDF Label"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={shippingViaSR}
+                    onClick={handleShipViaShiprocket}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#211A16] text-white text-[11px] font-medium uppercase tracking-wider px-4 py-2 hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-[#A98B5E]" />
+                    {shippingViaSR ? "Booking Shiprocket..." : "Ship via Shiprocket"}
+                  </button>
+                )}
               </div>
             </div>
 

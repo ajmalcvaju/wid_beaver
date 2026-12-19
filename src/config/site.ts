@@ -92,33 +92,41 @@ export const SITE_CONFIG = {
     ],
   },
   packagingShowcase: {
-    watermark: "PACKAGING SHOWCASE",
-    brandTitle: "WILDBEAVER",
-    subtitle: "Every tee tells a story. Every package holds an experience.",
+    watermark: "SHOP BY CATEGORY",
+    brandTitle: "T-SHIRT CATEGORIES",
+    subtitle: "Heavyweight silhouettes crafted for every fit, mood, and everyday rotation.",
     items: [
       {
-        title: "RIGID BOX",
+        title: "HEAVYWEIGHT TEES",
+        badge: "240 GSM",
         description:
-          "Textured ivory cream rigid apparel box with a sand beige interior, debossed in matte gold leaf.",
-        image: "/images/packaging/rigid-box.jpg",
+          "Structured 240 GSM 100% combed cotton crewnecks with dense ribbed collars and bold monochrome marks.",
+        image: "/images/products/untamed-black.jpg",
+        href: "/shop/t-shirts",
       },
       {
-        title: "PAPER BAG",
+        title: "OVERSIZED TEES",
+        badge: "260 GSM",
         description:
-          "Premium ivory cream shopping bag with thick cocoa brown braided ribbon handles.",
-        image: "/images/packaging/paper-bag.jpg",
+          "Relaxed drop-shoulder 260 GSM silhouettes engineered for effortless streetwear drape and lasting shape.",
+        image: "/images/products/invicto-charcoal.jpg",
+        href: "/shop/oversized",
       },
       {
-        title: "WOVEN SLEEVE TAG",
+        title: "GRAPHIC & NEW DROPS",
+        badge: "LIMITED",
         description:
-          "Crisp woven cotton neck and sleeve label featuring The Untamed Beaver emblem and size mark.",
-        image: "/images/packaging/woven-tag.jpg",
+          "Fresh untamed ridge prints, sun-washed tones, and signature WildBeaver back artwork.",
+        image: "/images/products/ombre-sand.jpg",
+        href: "/collections/new-arrivals",
       },
       {
-        title: "THANK YOU CARD",
+        title: "COMBO PACKS",
+        badge: "VALUE SETS",
         description:
-          "A warm ivory card printed on heavy cotton stock with a hot-pressed gold foil stamp and wax seal.",
-        image: "/images/packaging/thank-you-card.jpg",
+          "Curated 2-pack and 3-pack monochrome heavyweight bundles built to upgrade your daily rotation.",
+        image: "/images/products/ridge-white.jpg",
+        href: "/shop/combos",
       },
     ],
   },

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Product, TeeSize } from "@/types/ecommerce";
 import { ProductCard } from "@/components/products/ProductCard";
 import { useStore } from "@/context/StoreContext";
@@ -15,7 +15,21 @@ interface ShopCatalogClientProps {
 }
 
 const SIZES: TeeSize[] = ["S", "M", "L", "XL", "XXL"];
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [5, 10, 15, 20] as const;
+
+function getPageNumbers(current: number, total: number): Array<number | "ellipsis"> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+  if (start > 2) pages.push("ellipsis");
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push("ellipsis");
+  pages.push(total);
+  return pages;
+}
 
 export function ShopCatalogClient({
   products: initialProducts,
@@ -40,6 +54,8 @@ export function ShopCatalogClient({
   const [selectedSize, setSelectedSize] = useState<TeeSize | "ALL">("ALL");
   const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc" | "rating">("featured");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+  const catalogTopRef = useRef<HTMLDivElement | null>(null);
 
   const filtered = useMemo(() => {
     let list = [...products];
@@ -73,11 +89,24 @@ export function ShopCatalogClient({
     return list;
   }, [products, category, selectedSize, search, sortBy]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = filtered.length === 0 ? 0 : (safePage - 1) * pageSize;
+  const endIdx = Math.min(startIdx + pageSize, filtered.length);
+  const paginated = filtered.slice(startIdx, endIdx);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
+  function goToPage(nextPage: number) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setPage(clamped);
+    catalogTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   return (
-    <section className="w-full bg-[#F8F5F0] py-12 lg:py-16">
+    <section ref={catalogTopRef} className="w-full bg-[#F8F5F0] py-12 lg:py-16 scroll-mt-20">
       <div className="max-w-[1360px] mx-auto px-6 sm:px-10">
         {/* Heading */}
         <div className="pb-6 border-b border-[#E5DDD3] flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -93,7 +122,9 @@ export function ShopCatalogClient({
             </p>
           </div>
           <p className="text-[11px] tracking-[0.12em] uppercase text-[#6B5F56]">
-            Showing {paginated.length} of {filtered.length} products
+            {filtered.length === 0
+              ? "Showing 0 products"
+              : `Showing ${startIdx + 1}–${endIdx} of ${filtered.length} products`}
           </p>
         </div>
 
@@ -156,9 +187,10 @@ export function ShopCatalogClient({
             <select
               aria-label="Sort products"
               value={sortBy}
-              onChange={(e) =>
-                setSortBy(e.target.value as typeof sortBy)
-              }
+              onChange={(e) => {
+                setSortBy(e.target.value as typeof sortBy);
+                setPage(1);
+              }}
               className="px-3 py-2 bg-[#FFFFFF] border border-[#D8CFC4] text-[11px] uppercase tracking-[0.1em] text-[#211A16] focus:outline-none focus:border-[#211A16]"
             >
               <option value="featured">Sort: Featured</option>
@@ -198,26 +230,92 @@ export function ShopCatalogClient({
           </div>
         )}
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="mt-12 flex items-center justify-center gap-2">
-            {Array.from({ length: totalPages }).map((_, idx) => {
-              const p = idx + 1;
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPage(p)}
-                  className={`w-9 h-9 text-[12px] border cursor-pointer ${
-                    page === p
-                      ? "bg-[#211A16] text-[#F8F5F0] border-[#211A16]"
-                      : "bg-[#FFFFFF] text-[#211A16] border-[#D8CFC4] hover:border-[#211A16]"
-                  }`}
+        {/* Pagination Bar */}
+        {filtered.length > 0 && (
+          <div className="mt-12 pt-6 border-t border-[#E5DDD3] flex flex-col sm:flex-row items-center justify-between gap-4">
+            {/* Left: Range + Per-Page Selector */}
+            <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[#6B5F56]">
+              <span>
+                Showing{" "}
+                <strong className="text-[#211A16]">
+                  {startIdx + 1}–{endIdx}
+                </strong>{" "}
+                of <strong className="text-[#211A16]">{filtered.length}</strong>{" "}
+                products
+              </span>
+              <span className="text-[#D8CFC4]">|</span>
+              <label className="inline-flex items-center gap-2">
+                <span className="uppercase tracking-[0.1em] text-[10.5px]">
+                  Per page
+                </span>
+                <select
+                  aria-label="Products per page"
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(1);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#D8CFC4] text-[11.5px] font-medium text-[#211A16] focus:outline-none focus:border-[#211A16] cursor-pointer"
                 >
-                  {p}
-                </button>
-              );
-            })}
+                  {PAGE_SIZE_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {/* Right: Prev / Page Numbers / Next */}
+            <nav
+              aria-label="Shop pagination"
+              className="flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => goToPage(safePage - 1)}
+                className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-[#D8CFC4] bg-[#FFFFFF] text-[11px] uppercase tracking-[0.1em] font-medium text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Prev
+              </button>
+
+              {getPageNumbers(safePage, totalPages).map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span
+                    key={`el-${idx}`}
+                    className="w-8 text-center text-[12px] text-[#8A8077] select-none"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => goToPage(item)}
+                    aria-current={safePage === item ? "page" : undefined}
+                    className={`min-w-[36px] h-9 px-2 rounded-lg text-[12px] font-medium border transition-all cursor-pointer ${
+                      safePage === item
+                        ? "bg-[#211A16] text-[#F8F5F0] border-[#211A16] shadow-xs"
+                        : "bg-[#FFFFFF] text-[#211A16] border-[#D8CFC4] hover:border-[#211A16]"
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => goToPage(safePage + 1)}
+                className="inline-flex items-center gap-1 px-3 h-9 rounded-lg border border-[#D8CFC4] bg-[#FFFFFF] text-[11px] uppercase tracking-[0.1em] font-medium text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </nav>
           </div>
         )}
       </div>

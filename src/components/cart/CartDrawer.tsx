@@ -15,6 +15,7 @@ export function CartDrawer() {
     closeCart,
     updateQuantity,
     removeFromCart,
+    user,
   } = useStore();
 
   if (!isCartOpen) return null;
@@ -161,7 +162,7 @@ export function CartDrawer() {
                 onClick={closeCart}
                 className="w-full text-center bg-[#211A16] text-[#F8F5F0] text-[11px] tracking-[0.15em] uppercase py-3.5 hover:bg-[#342A24] transition-colors"
               >
-                PROCEED TO CHECKOUT
+                {user ? "PROCEED TO CHECKOUT" : "SIGN IN TO CHECKOUT"}
               </Link>
               <Link
                 href="/cart"

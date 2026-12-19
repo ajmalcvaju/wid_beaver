@@ -41,12 +41,12 @@ export function Header() {
           </nav>
         </div>
 
-        {/* Center Floating White Logo Card (Exact Reference Replication) */}
+        {/* Center Floating White Logo Card */}
         <div className="justify-self-center">
           <Link
             href="/"
             aria-label="WildBeaver Home"
-            className="inline-flex items-center justify-center bg-[#FFFFFF] px-3.5 sm:px-7 py-2 sm:py-2.5 rounded-[3px] shadow-[0_4px_18px_rgba(33,26,22,0.08)] hover:shadow-[0_6px_22px_rgba(33,26,22,0.12)] transition-shadow"
+            className="inline-flex items-center justify-center bg-[#FFFFFF] px-3 sm:px-5 py-1 sm:py-1.5 rounded-[3px] shadow-[0_4px_18px_rgba(33,26,22,0.08)] hover:shadow-[0_6px_22px_rgba(33,26,22,0.12)] transition-shadow"
           >
             <WildBeaverMark variant="dark" />
           </Link>

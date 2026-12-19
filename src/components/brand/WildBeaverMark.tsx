@@ -7,48 +7,32 @@ interface WildBeaverMarkProps {
 }
 
 /**
- * Monochrome WildBeaver brand mark (Beaver Tail icon + tracked serif wordmark)
- * proportioned identically to the AYAAN mark in the reference header & footer.
+ * WildBeaver illustrated brand logo (transparent PNG).
+ * Renders in dark espresso ink on light surfaces and inverted crisp white on dark surfaces.
  */
 export function WildBeaverMark({
   variant = "dark",
   showTrademark = false,
   className = "",
 }: WildBeaverMarkProps) {
-  const color = variant === "dark" ? "#211A16" : "#F8F5F0";
-
   return (
-    <span
-      className={`inline-flex items-center gap-2.5 select-none ${className}`}
-      style={{ color }}
-    >
-      {/* Standalone Textured Beaver Tail Icon from WildBeaver Brochure */}
-      <svg
-        width="18"
-        height="14"
-        viewBox="0 0 28 20"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-        className="shrink-0"
-      >
-        <path
-          d="M2.5 10.5C2.5 5.2 9 2 17.2 2.4C22.4 2.7 26 5.8 26 10.2C26 14.8 21.8 17.8 16.2 17.8C8.4 17.8 2.5 15.1 2.5 10.5Z"
-          stroke="currentColor"
-          strokeWidth="1.9"
-        />
-        <path
-          d="M5 10.2H24.2M9.5 4.8L13 10.2L9.5 15.4M15.2 3.8L18.8 10.2L15.2 16.4M20.2 5.2L22.8 10.2L20.2 15.0"
-          stroke="currentColor"
-          strokeWidth="1.35"
-          strokeLinecap="round"
-        />
-      </svg>
-      <span className="font-serif text-[13px] sm:text-[17px] tracking-[0.16em] sm:tracking-[0.22em] font-medium leading-none uppercase">
-        WILDBEAVER
-      </span>
+    <span className={`inline-flex items-center select-none ${className}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/wildbeaver-logo.png"
+        alt="WILDBEAVER"
+        width={974}
+        height={199}
+        className={`h-[28px] sm:h-[36px] w-auto object-contain ${
+          variant === "light" ? "brightness-0 invert" : ""
+        }`}
+      />
       {showTrademark && (
-        <span className="text-[8px] -ml-1.5 -mt-2 opacity-75 font-sans tracking-normal">
+        <span
+          className={`text-[8px] -ml-0.5 self-start mt-1 opacity-75 font-sans tracking-normal ${
+            variant === "light" ? "text-[#F8F5F0]" : "text-[#211A16]"
+          }`}
+        >
           TM
         </span>
       )}

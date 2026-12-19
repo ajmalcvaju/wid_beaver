@@ -414,16 +414,24 @@ export async function adminManageCustomerClient(params: {
   reason?: string;
   adminUid: string;
 }): Promise<void> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<Record<string, unknown>, Record<string, unknown>>(
-      functions,
-      "adminManageCustomer"
-    );
-    await fn({
-      uid: params.uid,
-      action: params.action,
-      reason: params.reason || "",
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch("/api/admin/customers/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        uid: params.uid,
+        action: params.action,
+        reason: params.reason || "",
+      }),
     });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || `Failed to ${params.action} customer.`);
+    }
     return;
   }
 

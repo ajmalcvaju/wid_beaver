@@ -27,6 +27,13 @@ import {
   MessageSquare,
   Boxes,
   RotateCcw,
+  Lock,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ArrowLeft,
+  Loader2,
+  ShieldCheck,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 
@@ -182,15 +189,19 @@ export default function AdminDashboardPage() {
   // Admin sign-in
   const [adminEmail, setAdminEmail] = useState("admin@wildbeaver.in");
   const [adminPassword, setAdminPassword] = useState("");
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [signingInAdmin, setSigningInAdmin] = useState(false);
   const [authError, setAuthError] = useState("");
 
   // New Product form
+  const [showAddProductForm, setShowAddProductForm] = useState(false);
   const [newName, setNewName] = useState("");
   const [newSubtitle, setNewSubtitle] = useState("240 GSM HEAVYWEIGHT");
+  const [newDescription, setNewDescription] = useState("");
   const [newPrice, setNewPrice] = useState("1499");
   const [newComparePrice, setNewComparePrice] = useState("1899");
   const [newCategory, setNewCategory] = useState("t-shirts");
-  const [newColor, setNewColor] = useState("Jet Black");
+  const [newColor, setNewColor] = useState("");
   const [newColorHex, setNewColorHex] = useState("#141414");
   const [newColors, setNewColors] = useState<{ name: string; hex: string }[]>([
     { name: "Jet Black", hex: "#141414" },
@@ -200,6 +211,7 @@ export default function AdminDashboardPage() {
   const [newArrival, setNewArrival] = useState(true);
   const [newFeatured, setNewFeatured] = useState(true);
   const [newStock, setNewStock] = useState("25");
+  const [newVariantInventory, setNewVariantInventory] = useState<Record<string, number>>({});
   const [newImageUrl, setNewImageUrl] = useState("/images/products/untamed-black.jpg");
   const [uploading, setUploading] = useState(false);
 
@@ -264,63 +276,164 @@ export default function AdminDashboardPage() {
 
   if (!user || user.role !== "admin") {
     return (
-      <section className="min-h-[70vh] bg-[#F4F1EC] flex items-center justify-center p-6">
-        <div className="w-full max-w-[420px] bg-white rounded-xl border border-neutral-200 p-8 shadow-sm">
-          <div className="flex items-center gap-2 text-[#211A16]">
-            <ShieldAlert className="w-5 h-5 text-[#A98B5E]" />
-            <h1 className="text-lg font-semibold">WildBeaver Admin Access</h1>
+      <section className="min-h-[80vh] bg-[#F8F5F0] flex items-center justify-center py-12 px-4 sm:px-6">
+        <div className="w-full max-w-[440px]">
+          <div className="relative overflow-hidden rounded-2xl bg-[#FFFFFF] border border-[#E5DDD2] shadow-[0_20px_55px_rgba(33,26,22,0.08)]">
+            {/* Top Espresso-to-Bronze Accent Bar */}
+            <div className="h-1.5 w-full bg-gradient-to-r from-[#211A16] via-[#A98B5E] to-[#211A16]" />
+
+            <div className="p-7 sm:p-9">
+              {/* Brand Logo & Admin Badge */}
+              <div className="flex flex-col items-center text-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/wildbeaver-logo.png"
+                  alt="WILDBEAVER"
+                  width={974}
+                  height={199}
+                  className="h-9 sm:h-10 w-auto object-contain mb-3.5"
+                />
+
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FAF3E6] border border-[#E7D5B4] text-[10px] font-semibold tracking-[0.14em] uppercase text-[#8A6D3B]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#A98B5E]" />
+                  Admin Portal
+                </span>
+
+                <h1 className="mt-3.5 font-serif text-[25px] sm:text-[28px] leading-tight tracking-[0.04em] uppercase text-[#211A16]">
+                  Store Command Center
+                </h1>
+
+                <p className="mt-1.5 text-[12.5px] text-[#6B5F56] max-w-[320px] leading-relaxed">
+                  Manage products, inventory, orders, WhatsApp campaigns, and store settings.
+                </p>
+              </div>
+
+              {/* Quick Admin Email Switcher */}
+              <div className="mt-5 flex items-center justify-center gap-2 flex-wrap">
+                {["admin@wildbeaver.in", "support@wildbeaver.in"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setAdminEmail(preset);
+                      setAuthError("");
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
+                      adminEmail.toLowerCase() === preset
+                        ? "bg-[#211A16] text-[#F8F5F0] shadow-xs"
+                        : "bg-[#F4EFE8] text-[#5C5148] hover:text-[#211A16]"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setAuthError("");
+                  setSigningInAdmin(true);
+                  try {
+                    await signIn(adminEmail, adminPassword || "admin123");
+                  } catch (err) {
+                    setAuthError(
+                      err instanceof Error ? err.message : "Sign-in failed."
+                    );
+                  } finally {
+                    setSigningInAdmin(false);
+                  }
+                }}
+                className="mt-6 space-y-4"
+              >
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#5C5148] mb-1.5">
+                    Admin Email
+                  </label>
+                  <div className="relative flex items-center">
+                    <Mail className="w-4 h-4 text-[#8E8278] absolute left-3.5 pointer-events-none" />
+                    <input
+                      type="email"
+                      required
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="admin@wildbeaver.in"
+                      className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-[#FAF8F5] border border-[#DFD6CB] text-[13.5px] text-[#211A16] placeholder:text-[#9C9187] focus:bg-[#FFFFFF] focus:border-[#211A16] focus:ring-2 focus:ring-[#211A16]/10 focus:outline-none transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#5C5148] mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="w-4 h-4 text-[#8E8278] absolute left-3.5 pointer-events-none" />
+                    <input
+                      type={showAdminPassword ? "text" : "password"}
+                      required
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="Enter admin password"
+                      className="w-full pl-10 pr-11 py-3 rounded-xl bg-[#FAF8F5] border border-[#DFD6CB] text-[13.5px] text-[#211A16] placeholder:text-[#9C9187] focus:bg-[#FFFFFF] focus:border-[#211A16] focus:ring-2 focus:ring-[#211A16]/10 focus:outline-none transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPassword((v) => !v)}
+                      aria-label={showAdminPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 p-1 text-[#8E8278] hover:text-[#211A16] transition-colors cursor-pointer"
+                    >
+                      {showAdminPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {authError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 border border-red-200/80 text-[12px] text-red-700 leading-snug">
+                    {authError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={signingInAdmin}
+                  className="group w-full mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-[#211A16] text-[#F8F5F0] text-[11.5px] font-semibold tracking-[0.15em] uppercase py-3.5 px-5 hover:bg-[#332822] active:scale-[0.99] transition-all shadow-[0_8px_20px_rgba(33,26,22,0.18)] cursor-pointer disabled:opacity-50"
+                >
+                  {signingInAdmin ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Signing In...
+                    </>
+                  ) : (
+                    <>
+                      Sign In to Admin
+                      <ArrowRight className="w-3.5 h-3.5 text-[#A98B5E] transition-transform group-hover:translate-x-0.5" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="mt-6 pt-4 border-t border-[#EFE8DF] flex items-center justify-between text-[11.5px] text-[#7A6E65]">
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 hover:text-[#211A16] transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to Store
+                </Link>
+                <Link
+                  href="/account"
+                  className="underline underline-offset-4 hover:text-[#211A16] transition-colors"
+                >
+                  Customer Login
+                </Link>
+              </div>
+            </div>
           </div>
-          <p className="mt-2 text-xs text-neutral-500">
-            Sign in with your admin account (<code>admin@wildbeaver.in</code> or{" "}
-            <code>support@wildbeaver.in</code>) to manage products, inventory, orders, coupons, and hero videos.
-          </p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setAuthError("");
-              try {
-                await signIn(adminEmail, adminPassword || "admin123");
-              } catch (err) {
-                setAuthError(
-                  err instanceof Error ? err.message : "Sign-in failed."
-                );
-              }
-            }}
-            className="mt-5 space-y-3"
-          >
-            <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">
-                Admin Email
-              </label>
-              <input
-                type="email"
-                required
-                value={adminEmail}
-                onChange={(e) => setAdminEmail(e.target.value)}
-                className="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-neutral-700 mb-1">
-                Password
-              </label>
-              <input
-                type="password"
-                required
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full px-3 py-2 border border-neutral-300 rounded-md text-sm"
-              />
-            </div>
-            {authError && <p className="text-xs text-red-600">{authError}</p>}
-            <button
-              type="submit"
-              className="w-full bg-[#211A16] text-white text-xs tracking-wider uppercase py-3 rounded-md hover:bg-neutral-800 cursor-pointer"
-            >
-              Sign In to Admin
-            </button>
-          </form>
         </div>
       </section>
     );
@@ -382,7 +495,10 @@ export default function AdminDashboardPage() {
         sku: `${skuBase}-${colorCode}-${s}`,
         price: priceNum,
         compareAtPrice: compareNum,
-        inventory: stockNum,
+        inventory:
+          newVariantInventory[`${c.name}__${s}`] !== undefined
+            ? newVariantInventory[`${c.name}__${s}`]
+            : stockNum,
       }));
     });
 
@@ -396,8 +512,11 @@ export default function AdminDashboardPage() {
       slug,
       name: newName.trim().toUpperCase(),
       subtitle: newSubtitle.trim().toUpperCase(),
-      shortDescription: `${newName} — ${newSubtitle} combed cotton tee.`,
-      description: `WildBeaver ${newName} crafted from heavyweight 100% combed cotton with monochrome screen printing and woven tag.`,
+      shortDescription:
+        newDescription.trim() || `${newName} — ${newSubtitle} combed cotton tee.`,
+      description:
+        newDescription.trim() ||
+        `WildBeaver ${newName} crafted from heavyweight 100% combed cotton with monochrome screen printing and woven tag.`,
       category: newCategory,
       collections: selectedCollections,
       price: priceNum,
@@ -419,6 +538,9 @@ export default function AdminDashboardPage() {
     await saveProduct(prod);
     setProducts((prev) => [prod, ...prev]);
     setNewName("");
+    setNewDescription("");
+    setNewVariantInventory({});
+    setShowAddProductForm(false);
     notify(`Added product "${prod.name}"`);
   }
 
@@ -814,217 +936,377 @@ export default function AdminDashboardPage() {
 
           {tab === "products" && (
             <div className="space-y-6">
-              {/* Add Product Form */}
-              <form
-                onSubmit={handleAddProduct}
-                className="bg-white rounded-xl border border-neutral-200 p-6 space-y-4"
-              >
-                <h2 className="text-base font-semibold flex items-center gap-2">
-                  <Plus className="w-4 h-4" />
-                  Add New T-Shirt Product
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <input
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Product Name (e.g. RIDGE PRO)"
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <input
-                    value={newSubtitle}
-                    onChange={(e) => setNewSubtitle(e.target.value)}
-                    placeholder="Subtitle (e.g. 240 GSM HEAVYWEIGHT)"
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <input
-                    type="number"
-                    required
-                    value={newPrice}
-                    onChange={(e) => setNewPrice(e.target.value)}
-                    placeholder="Price (INR)"
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <input
-                    type="number"
-                    value={newComparePrice}
-                    onChange={(e) => setNewComparePrice(e.target.value)}
-                    placeholder="MRP / Compare Price (optional)"
-                    className="px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={newCategory}
-                      onChange={(e) => setNewCategory(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                    >
-                      {categories.map((cat) => (
-                        <option key={cat.slug} value={cat.slug}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => setCategoryModalOpen(true)}
-                      title="Add, edit, or delete categories"
-                      className="px-2.5 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0 inline-flex items-center gap-1"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      Manage
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={newColorHex}
-                      onChange={(e) => setNewColorHex(e.target.value)}
-                      title="Pick colour hex"
-                      className="h-9 w-9 p-0.5 border border-neutral-300 rounded cursor-pointer bg-white shrink-0"
-                    />
-                    <input
-                      value={newColor}
-                      onChange={(e) => setNewColor(e.target.value)}
-                      placeholder="Colour Name"
-                      className="flex-1 min-w-0 px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const name = newColor.trim();
-                        if (!name) return;
-                        if (!newColors.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-                          setNewColors((prev) => [...prev, { name, hex: newColorHex }]);
-                        }
-                        setNewColor("");
-                      }}
-                      className="px-2.5 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
-                    >
-                      + Add
-                    </button>
-                  </div>
+              {/* Products Header + Add Product Trigger */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-[#211A16]">
+                    Products ({products.length})
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Manage your WildBeaver t-shirt catalog, variants, pricing, and stock.
+                  </p>
                 </div>
-                {newColors.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-neutral-500">Colours:</span>
-                    {newColors.map((c) => (
-                      <span
-                        key={c.name}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-neutral-200 bg-neutral-50 text-xs"
+                <button
+                  type="button"
+                  onClick={() => setShowAddProductForm(true)}
+                  className="inline-flex items-center gap-2 bg-[#211A16] text-white text-xs font-medium uppercase tracking-wider px-5 py-2.5 rounded-lg hover:bg-neutral-800 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Product
+                </button>
+              </div>
+
+              {/* Add Product Modal (matches Edit Product layout) */}
+              {showAddProductForm && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                  <div
+                    className="absolute inset-0 bg-black/50"
+                    onClick={() => setShowAddProductForm(false)}
+                  />
+                  <form
+                    onSubmit={handleAddProduct}
+                    className="relative w-full max-w-[560px] bg-white rounded-xl p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+                  >
+                    <div className="flex items-center justify-between border-b pb-3">
+                      <h3 className="font-semibold text-base">
+                        Add New Product{newName.trim() ? ` — ${newName.trim().toUpperCase()}` : ""}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowAddProductForm(false)}
+                        aria-label="Close add product modal"
+                        className="cursor-pointer"
                       >
-                        <span
-                          className="w-3 h-3 rounded-full border border-neutral-300"
-                          style={{ backgroundColor: c.hex }}
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs text-neutral-500 mb-1">
+                          Name
+                        </label>
+                        <input
+                          required
+                          value={newName}
+                          onChange={(e) => setNewName(e.target.value)}
+                          placeholder="e.g. RIDGE PRO"
+                          className="w-full px-3 py-2 border rounded-md text-sm"
                         />
-                        {c.name}
+                      </div>
+                      <div>
+                        <label className="block text-xs text-neutral-500 mb-1">
+                          Subtitle
+                        </label>
+                        <input
+                          value={newSubtitle}
+                          onChange={(e) => setNewSubtitle(e.target.value)}
+                          placeholder="240 GSM HEAVYWEIGHT"
+                          className="w-full px-3 py-2 border rounded-md text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-neutral-500 mb-1">
+                          Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          value={newPrice}
+                          onChange={(e) => setNewPrice(e.target.value)}
+                          placeholder="1499"
+                          className="w-full px-3 py-2 border rounded-md text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-neutral-500 mb-1">
+                          Compare Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          value={newComparePrice}
+                          onChange={(e) => setNewComparePrice(e.target.value)}
+                          placeholder="1899"
+                          className="w-full px-3 py-2 border rounded-md text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-neutral-500 mb-1">
+                        Category
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={newCategory}
+                          onChange={(e) => setNewCategory(e.target.value)}
+                          className="flex-1 px-3 py-2 border rounded-md text-sm"
+                        >
+                          {categories.map((cat) => (
+                            <option key={cat.slug} value={cat.slug}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
                         <button
                           type="button"
-                          onClick={() =>
-                            setNewColors((prev) => prev.filter((item) => item.name !== c.name))
-                          }
-                          className="text-neutral-400 hover:text-red-600 cursor-pointer"
-                          aria-label={`Remove ${c.name}`}
+                          onClick={() => setCategoryModalOpen(true)}
+                          className="px-3 py-2 border rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
                         >
-                          <X className="w-3 h-3" />
+                          Manage
                         </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-neutral-500">Sizes:</span>
-                  {ALL_SIZES.map((sz) => {
-                    const active = newSizes.includes(sz);
-                    return (
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-neutral-500 mb-1">
+                        Description
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={newDescription}
+                        onChange={(e) => setNewDescription(e.target.value)}
+                        placeholder="Describe fabric weight, fit, print details, and finish..."
+                        className="w-full px-3 py-2 border rounded-md text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs text-neutral-500 mb-1.5">
+                        Display Tags &amp; Collections
+                      </label>
+                      <div className="flex flex-wrap items-center gap-5 px-3.5 py-2.5 rounded-lg border border-neutral-200 bg-neutral-50 text-xs text-neutral-700">
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newBestSeller}
+                            onChange={(e) => setNewBestSeller(e.target.checked)}
+                            className="accent-[#211A16]"
+                          />
+                          Best Seller
+                        </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newArrival}
+                            onChange={(e) => setNewArrival(e.target.checked)}
+                            className="accent-[#211A16]"
+                          />
+                          New Arrival
+                        </label>
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={newFeatured}
+                            onChange={(e) => setNewFeatured(e.target.checked)}
+                            className="accent-[#211A16]"
+                          />
+                          Featured Product
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="block text-xs text-neutral-500">
+                        Colours &amp; Sizes (Variants)
+                      </label>
+                      {newColors.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {newColors.map((c) => (
+                            <span
+                              key={c.name}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-neutral-200 bg-neutral-50 text-xs"
+                            >
+                              <span
+                                className="w-3 h-3 rounded-full border border-neutral-300"
+                                style={{ backgroundColor: c.hex }}
+                              />
+                              {c.name}
+                              {newColors.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setNewColors((prev) =>
+                                      prev.filter((item) => item.name !== c.name)
+                                    )
+                                  }
+                                  className="text-neutral-400 hover:text-red-600 cursor-pointer"
+                                  aria-label={`Remove ${c.name}`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={newColorHex}
+                          onChange={(e) => setNewColorHex(e.target.value)}
+                          title="Pick colour hex"
+                          className="h-10 w-10 p-1 border rounded-md cursor-pointer bg-white shrink-0"
+                        />
+                        <input
+                          value={newColor}
+                          onChange={(e) => setNewColor(e.target.value)}
+                          placeholder="Add colour (e.g. Pine Green, Charcoal)"
+                          className="flex-1 min-w-0 px-3 py-2 border rounded-md text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const name = newColor.trim();
+                            if (!name) return;
+                            if (
+                              !newColors.some(
+                                (c) => c.name.toLowerCase() === name.toLowerCase()
+                              )
+                            ) {
+                              setNewColors((prev) => [
+                                ...prev,
+                                { name, hex: newColorHex },
+                              ]);
+                            }
+                            setNewColor("");
+                          }}
+                          className="px-3.5 py-2 border rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
+                        >
+                          + Add Colour
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs text-neutral-500">Sizes:</span>
+                        {ALL_SIZES.map((sz) => {
+                          const active = newSizes.includes(sz);
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() =>
+                                setNewSizes((prev) =>
+                                  prev.includes(sz)
+                                    ? prev.length > 1
+                                      ? prev.filter((s) => s !== sz)
+                                      : prev
+                                    : ALL_SIZES.filter(
+                                        (s) => s === sz || prev.includes(s)
+                                      )
+                                )
+                              }
+                              className={`px-3 py-1 rounded-md border text-xs font-medium cursor-pointer ${
+                                active
+                                  ? "bg-[#211A16] text-white border-[#211A16]"
+                                  : "bg-white text-neutral-600 border-neutral-300"
+                              }`}
+                            >
+                              {sz}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Inventory by Variant (Colour × Size) */}
+                    <div className="space-y-2.5">
+                      <label className="block text-xs text-neutral-500">
+                        Inventory by Variant (Colour × Size)
+                      </label>
+                      {newColors.map((c) => (
+                        <div
+                          key={c.name}
+                          className="rounded-lg border border-neutral-200 p-3.5 space-y-2.5"
+                        >
+                          <div className="flex items-center gap-2 text-xs font-medium text-neutral-800">
+                            <span
+                              className="w-3 h-3 rounded-full border border-neutral-300"
+                              style={{ backgroundColor: c.hex }}
+                            />
+                            {c.name}
+                          </div>
+                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                            {newSizes.map((sz) => {
+                              const key = `${c.name}__${sz}`;
+                              const val =
+                                newVariantInventory[key] !== undefined
+                                  ? newVariantInventory[key]
+                                  : Number(newStock) || 25;
+                              return (
+                                <div key={sz} className="text-center">
+                                  <span className="block text-[11px] font-medium text-neutral-600 mb-1">
+                                    {sz}
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={val}
+                                    onChange={(e) =>
+                                      setNewVariantInventory((prev) => ({
+                                        ...prev,
+                                        [key]: Math.max(
+                                          0,
+                                          Number(e.target.value) || 0
+                                        ),
+                                      }))
+                                    }
+                                    className="w-full px-2 py-1.5 border rounded-md text-center text-sm"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Product Image */}
+                    <div>
+                      <label className="block text-xs text-neutral-500 mb-1">
+                        Product Image
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          value={newImageUrl}
+                          onChange={(e) => setNewImageUrl(e.target.value)}
+                          placeholder="/images/products/untamed-black.jpg"
+                          className="flex-1 min-w-[200px] px-3 py-2 border rounded-md text-sm"
+                        />
+                        <label className="inline-flex items-center gap-1.5 px-3.5 py-2 border rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50 shrink-0">
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploading ? "Uploading..." : "Upload Image"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) =>
+                              handleFileUpload(e, "products", setNewImageUrl)
+                            }
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-2">
                       <button
-                        key={sz}
                         type="button"
-                        onClick={() =>
-                          setNewSizes((prev) =>
-                            prev.includes(sz)
-                              ? prev.length > 1
-                                ? prev.filter((s) => s !== sz)
-                                : prev
-                              : ALL_SIZES.filter((s) => s === sz || prev.includes(s))
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded border text-xs font-medium cursor-pointer ${
-                          active
-                            ? "bg-[#211A16] text-white border-[#211A16]"
-                            : "bg-white text-neutral-600 border-neutral-300"
-                        }`}
+                        onClick={() => setShowAddProductForm(false)}
+                        className="px-5 py-2.5 border rounded-md text-xs font-medium uppercase tracking-wider hover:bg-neutral-50 cursor-pointer"
                       >
-                        {sz}
+                        Cancel
                       </button>
-                    );
-                  })}
-                  <span className="text-[11px] text-neutral-500 ml-1">
-                    ({Math.max(1, newColors.length) * newSizes.length} variants)
-                  </span>
+                      <button
+                        type="submit"
+                        className="bg-[#211A16] text-white text-xs font-medium uppercase tracking-wider px-5 py-2.5 rounded-md cursor-pointer hover:bg-neutral-800"
+                      >
+                        Save Product
+                      </button>
+                    </div>
+                  </form>
                 </div>
-                <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-neutral-700">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newBestSeller}
-                      onChange={(e) => setNewBestSeller(e.target.checked)}
-                      className="accent-[#211A16]"
-                    />
-                    Best Seller
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newArrival}
-                      onChange={(e) => setNewArrival(e.target.checked)}
-                      className="accent-[#211A16]"
-                    />
-                    New Arrival
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={newFeatured}
-                      onChange={(e) => setNewFeatured(e.target.checked)}
-                      className="accent-[#211A16]"
-                    />
-                    Featured Product
-                  </label>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <input
-                    type="number"
-                    value={newStock}
-                    onChange={(e) => setNewStock(e.target.value)}
-                    placeholder="Stock/size"
-                    className="w-28 px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <input
-                    value={newImageUrl}
-                    onChange={(e) => setNewImageUrl(e.target.value)}
-                    placeholder="Image URL"
-                    className="flex-1 min-w-[220px] px-3 py-2 border border-neutral-300 rounded-md text-sm"
-                  />
-                  <label className="inline-flex items-center gap-2 px-4 py-2 border border-neutral-300 rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50">
-                    <Upload className="w-3.5 h-3.5" />
-                    {uploading ? "Uploading..." : "Upload Image"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) =>
-                        handleFileUpload(e, "products", setNewImageUrl)
-                      }
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="bg-[#211A16] text-white text-xs uppercase tracking-wider px-5 py-2.5 rounded-md cursor-pointer hover:bg-neutral-800"
-                  >
-                    Save Product
-                  </button>
-                </div>
-              </form>
+              )}
 
               {/* Product List Table */}
               <div className="bg-white rounded-xl border border-neutral-200 overflow-x-auto">

@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useStore } from "@/context/StoreContext";
+import { BrandIntroSplash } from "@/components/layout/BrandIntroSplash";
 
 const CartDrawer = dynamic(
   () => import("@/components/cart/CartDrawer").then((mod) => mod.CartDrawer),
@@ -22,6 +23,7 @@ export function GlobalOverlays() {
 
   return (
     <>
+      <BrandIntroSplash />
       {isCartOpen ? <CartDrawer /> : null}
       {isSearchOpen ? <SearchModal /> : null}
     </>

@@ -3,15 +3,17 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { CheckCircle2, Lock, Truck, FileText, AlertCircle } from "lucide-react";
+import { CheckCircle2, Lock, Truck, FileText, AlertCircle, MapPin, Plus, Tag, X } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import {
   checkPinServiceabilityClient,
   placeServerVerifiedOrder,
 } from "@/lib/firebase/commerce";
 import { openGstInvoicePrintView } from "@/lib/invoices/gstInvoice";
+import { updateCustomerProfile } from "@/lib/firebase/customers";
 import { trackCommerceEvent } from "@/lib/analytics/tracker";
 import { formatPrice } from "@/lib/format";
+import { WhatsAppAuthCard } from "@/components/account/WhatsAppAuthCard";
 import type { Order, ServiceabilityResult } from "@/types/ecommerce";
 
 interface RazorpaySuccessResponse {
@@ -72,7 +74,7 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 }
 
 export default function CheckoutPage() {
-  const { cart, cartSubtotal, clearCart, user, coupons, settings } = useStore();
+  const { cart, cartSubtotal, clearCart, user, coupons, settings, updateLocalUser } = useStore();
   const [fullName, setFullName] = useState(user?.displayName || "");
   const [email, setEmail] = useState(user?.email || "");
   const [phone, setPhone] = useState(user?.phone || "");
@@ -93,17 +95,162 @@ export default function CheckoutPage() {
   const [idempotencyKey] = useState(() => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | "new">("");
+  const [savingNewAddress, setSavingNewAddress] = useState(false);
+  const [addressSavedMsg, setAddressSavedMsg] = useState("");
+
+  const savedAddresses = user?.addresses || [];
+
+  const isCurrentAddressAlreadySaved = savedAddresses.some(
+    (a) =>
+      a.line1.trim().toLowerCase() === line1.trim().toLowerCase() &&
+      a.postalCode.trim() === postalCode.trim()
+  );
+
+  async function handleSetDefaultAddress(addrKey: string) {
+    if (!user) return;
+    const target = savedAddresses.find((a) => (a.id || a.line1) === addrKey);
+    if (!target) return;
+    setSavingNewAddress(true);
+    try {
+      const nextList = savedAddresses.map((a) => ({
+        ...a,
+        isDefault: (a.id || a.line1) === addrKey,
+      }));
+      const updated = await updateCustomerProfile({
+        ...user,
+        addressLine: target.line1,
+        city: target.city,
+        state: target.state,
+        pinCode: target.postalCode,
+        country: target.country || "India",
+        addresses: nextList,
+      });
+      updateLocalUser(updated);
+      applySavedAddress({ ...target, isDefault: true });
+      setAddressSavedMsg(`"${target.label || target.addressType || "Address"}" set as default!`);
+      setTimeout(() => setAddressSavedMsg(""), 2500);
+    } catch (err) {
+      setCheckoutError(
+        err instanceof Error ? err.message : "Could not update default address."
+      );
+    } finally {
+      setSavingNewAddress(false);
+    }
+  }
+
+  async function handleSaveNewAddress() {
+    if (!user) return;
+    if (!line1.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
+      setCheckoutError("Please fill in Address Line 1, City, State, and PIN Code before saving.");
+      return;
+    }
+    setCheckoutError("");
+    setSavingNewAddress(true);
+    try {
+      const nextAddr = {
+        id: `addr-${Date.now()}`,
+        label: addressType,
+        addressType,
+        isDefault: savedAddresses.length === 0,
+        fullName: fullName.trim() || user.displayName,
+        phone: phone.trim() || user.phone || "",
+        email: email.trim() || user.email || "",
+        line1: line1.trim(),
+        line2: line2.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        postalCode: postalCode.trim(),
+        country: "India",
+      };
+      const updated = await updateCustomerProfile({
+        ...user,
+        ...(savedAddresses.length === 0
+          ? {
+              addressLine: nextAddr.line1,
+              city: nextAddr.city,
+              state: nextAddr.state,
+              pinCode: nextAddr.postalCode,
+              country: "India",
+            }
+          : {}),
+        addresses: [...savedAddresses, nextAddr],
+      });
+      updateLocalUser(updated);
+      setSelectedAddressId(nextAddr.id);
+      setAddressSavedMsg(`"${addressType}" address saved to your account!`);
+      setTimeout(() => setAddressSavedMsg(""), 3000);
+    } catch (err) {
+      setCheckoutError(
+        err instanceof Error ? err.message : "Could not save address."
+      );
+    } finally {
+      setSavingNewAddress(false);
+    }
+  }
+
+  function applySavedAddress(addr: (typeof savedAddresses)[number]) {
+    setSelectedAddressId(addr.id || addr.line1);
+    if (addr.fullName) setFullName(addr.fullName);
+    if (addr.phone) setPhone(addr.phone);
+    if (addr.email) setEmail(addr.email);
+    setLine1(addr.line1 || "");
+    setLine2(addr.line2 || addr.landmark || "");
+    setCity(addr.city || "");
+    setStateName(addr.state || "");
+    setPostalCode(addr.postalCode || "");
+    const t = addr.addressType || (addr.label === "Office" ? "Office" : addr.label === "Other" ? "Other" : "Home");
+    setAddressType(t);
+  }
+
+  // Auto-populate contact + default saved address when user loads
+  useEffect(() => {
+    if (!user) return;
+    if (!fullName && user.displayName) setFullName(user.displayName);
+    if (!email && user.email) setEmail(user.email);
+    if (!phone && user.phone) setPhone(user.phone);
+
+    if (!line1 && !city && !postalCode) {
+      const list = user.addresses || [];
+      const def = list.find((a) => a.isDefault) || list[0];
+      if (def) {
+        applySavedAddress(def);
+      } else if (user.addressLine || user.city || user.pinCode) {
+        setLine1(user.addressLine || "");
+        setCity(user.city || "");
+        setStateName(user.state || "");
+        setPostalCode(user.pinCode || "");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  const availableCoupons = coupons
+    .filter((c) => {
+      if (!c.active) return false;
+      if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return false;
+      return true;
+    })
+    .map((c) => {
+      const minOrder = Number(c.minOrderAmount || 0);
+      const eligible = cartSubtotal >= minOrder;
+      const savings =
+        c.type === "percentage"
+          ? Math.round((cartSubtotal * c.value) / 100)
+          : c.value;
+      return { ...c, minOrder, eligible, savings };
+    })
+    .sort((a, b) => {
+      if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+      return b.savings - a.savings;
+    });
 
   const couponObj = appliedCode
-    ? coupons.find(
-        (c) => c.code.toUpperCase() === appliedCode.toUpperCase() && c.active
+    ? availableCoupons.find(
+        (c) => c.code.toUpperCase() === appliedCode.toUpperCase() && c.eligible
       )
     : null;
-  const discount = couponObj
-    ? couponObj.type === "percentage"
-      ? Math.round((cartSubtotal * couponObj.value) / 100)
-      : couponObj.value
-    : 0;
+  const discount = couponObj ? Math.min(cartSubtotal, couponObj.savings) : 0;
   const shippingCost = serviceability?.serviceable
     ? serviceability.shippingCharge
     : cartSubtotal - discount >= (settings.freeShippingThreshold ?? 999)
@@ -452,6 +599,21 @@ export default function CheckoutPage() {
     );
   }
 
+  if (!user) {
+    return (
+      <div className="w-full bg-[#F8F5F0]">
+        <div className="max-w-[460px] mx-auto px-4 sm:px-6 pt-8 -mb-6">
+          <div className="rounded-xl bg-[#FAF3E6] border border-[#E7D5B4] px-4 py-3 text-center text-[12px] text-[#6B5428]">
+            Please sign in with <strong>WhatsApp OTP</strong> to complete your order (
+            <strong>{cart.length}</strong> item{cart.length > 1 ? "s" : ""} ·{" "}
+            <strong>{formatPrice(cartSubtotal)}</strong> saved in your bag).
+          </div>
+        </div>
+        <WhatsAppAuthCard />
+      </div>
+    );
+  }
+
   return (
     <section className="w-full bg-[#F8F5F0] py-12 lg:py-16">
       <div className="max-w-[1280px] mx-auto px-6 sm:px-10">
@@ -475,6 +637,89 @@ export default function CheckoutPage() {
               <h2 className="font-serif text-[18px] uppercase tracking-[0.06em] text-[#211A16]">
                 1. CONTACT &amp; SHIPPING DETAILS
               </h2>
+
+              {/* Saved Addresses Picker */}
+              {savedAddresses.length > 0 && (
+                <div className="space-y-2.5 pb-2 border-b border-[#D8CFC4]">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#5C5148] inline-flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#A98B5E]" />
+                      Select a Saved Address
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAddressId("new");
+                        setLine1("");
+                        setLine2("");
+                        setCity("");
+                        setStateName("");
+                        setPostalCode("");
+                      }}
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#211A16] hover:text-[#A98B5E] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Use New Address
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {savedAddresses.map((addr) => {
+                      const key = addr.id || addr.line1;
+                      const isActive = selectedAddressId === key;
+                      return (
+                        <div
+                          key={key}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => applySavedAddress(addr)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              applySavedAddress(addr);
+                            }
+                          }}
+                          className={`text-left rounded-xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                            isActive
+                              ? "bg-[#FFFFFF] border-[#211A16] ring-2 ring-[#211A16]/10 shadow-xs"
+                              : "bg-[#FFFFFF]/75 border-[#D8CFC4] hover:border-[#211A16]/60"
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-[#211A16]">
+                                {addr.label || addr.addressType || "Saved Address"}
+                              </span>
+                              {addr.isDefault ? (
+                                <span className="px-2 py-0.5 rounded-full bg-[#211A16] text-[#F8F5F0] text-[8.5px] font-semibold uppercase tracking-[0.1em]">
+                                  Default
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={savingNewAddress}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSetDefaultAddress(key);
+                                  }}
+                                  className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[#A98B5E] hover:text-[#211A16] underline underline-offset-4 cursor-pointer disabled:opacity-50"
+                                >
+                                  Set as Default
+                                </button>
+                              )}
+                            </div>
+                            <p className="mt-1 text-[12px] text-[#3E352F] line-clamp-2">
+                              {addr.line1}
+                            </p>
+                            <p className="text-[11.5px] text-[#6B5F56] mt-0.5">
+                              {addr.city}, {addr.state} — {addr.postalCode}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -611,6 +856,36 @@ export default function CheckoutPage() {
                 )}
               </div>
 
+              {/* Save New Address to Account */}
+              {user &&
+                line1.trim() &&
+                city.trim() &&
+                stateName.trim() &&
+                postalCode.trim().length === 6 &&
+                !isCurrentAddressAlreadySaved && (
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#DFD6CB]">
+                    <span className="text-[11.5px] text-[#5C5148]">
+                      Want to reuse this <strong>{addressType}</strong> address later?
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingNewAddress}
+                      onClick={handleSaveNewAddress}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#211A16] text-[#F8F5F0] text-[10.5px] font-semibold uppercase tracking-[0.12em] hover:bg-[#342A24] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#A98B5E]" />
+                      {savingNewAddress ? "Saving..." : "Save This Address"}
+                    </button>
+                  </div>
+                )}
+
+              {addressSavedMsg && (
+                <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11.5px] text-emerald-800 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  {addressSavedMsg}
+                </div>
+              )}
+
               {checkoutError && (
                 <div className="flex items-center gap-2 rounded bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12px] text-red-700">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -697,21 +972,111 @@ export default function CheckoutPage() {
               ))}
             </div>
 
-            <div className="flex gap-2 pt-3 border-t border-[#D8CFC4]">
-              <input
-                type="text"
-                value={couponCode}
-                onChange={(e) => setCouponCode(e.target.value)}
-                placeholder="Promo code (WILD10)"
-                className="flex-1 px-3 py-2 bg-[#FFFFFF] border border-[#D8CFC4] text-[12px]"
-              />
-              <button
-                type="button"
-                onClick={() => setAppliedCode(couponCode.trim())}
-                className="bg-[#211A16] text-[#F8F5F0] text-[10.5px] tracking-[0.14em] uppercase px-4 cursor-pointer"
-              >
-                APPLY
-              </button>
+            <div className="pt-3 border-t border-[#D8CFC4] space-y-3">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder="Enter promo code"
+                  className="flex-1 px-3 py-2 bg-[#FFFFFF] border border-[#D8CFC4] rounded-md text-[12px] uppercase focus:outline-none focus:border-[#211A16]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAppliedCode(couponCode.trim().toUpperCase())}
+                  className="bg-[#211A16] text-[#F8F5F0] text-[10.5px] tracking-[0.14em] uppercase px-4 rounded-md cursor-pointer hover:bg-[#342A24]"
+                >
+                  APPLY
+                </button>
+              </div>
+
+              {/* Applied Coupon Pill */}
+              {couponObj && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11.5px] text-emerald-800">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <strong>{couponObj.code}</strong> applied — saving{" "}
+                    <strong>{formatPrice(discount)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedCode(null);
+                      setCouponCode("");
+                    }}
+                    aria-label="Remove coupon"
+                    className="text-emerald-700 hover:text-red-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Available Offers with 1-Click Apply */}
+              {availableCoupons.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5C5148] inline-flex items-center gap-1.5">
+                    <Tag className="w-3 h-3 text-[#A98B5E]" />
+                    Available Offers
+                  </p>
+                  <div className="space-y-2">
+                    {availableCoupons.map((c) => {
+                      const isApplied =
+                        couponObj?.code.toUpperCase() === c.code.toUpperCase();
+                      const remaining = Math.max(0, c.minOrder - cartSubtotal);
+                      return (
+                        <div
+                          key={c.code}
+                          className={`rounded-lg border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                            isApplied
+                              ? "bg-[#FAF6F0] border-[#A98B5E]"
+                              : "bg-[#FFFFFF]/85 border-[#D8CFC4]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded border border-dashed border-[#A98B5E] bg-[#FAF8F5] text-[10px] font-semibold tracking-[0.1em] uppercase text-[#211A16]">
+                                {c.code}
+                              </span>
+                              <span className="text-[12px] font-semibold text-[#211A16]">
+                                {c.type === "percentage"
+                                  ? `${c.value}% OFF`
+                                  : `${formatPrice(c.value)} OFF`}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[10.5px] text-[#6B5F56]">
+                              {c.eligible
+                                ? `Save ${formatPrice(c.savings)} on this order`
+                                : `Add ${formatPrice(remaining)} more to unlock (Min. ${formatPrice(c.minOrder)})`}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!c.eligible}
+                            onClick={() => {
+                              if (isApplied) {
+                                setAppliedCode(null);
+                                setCouponCode("");
+                              } else {
+                                setCouponCode(c.code);
+                                setAppliedCode(c.code);
+                              }
+                            }}
+                            className={`px-3 py-1.5 rounded-md text-[10px] font-semibold uppercase tracking-[0.12em] shrink-0 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                              isApplied
+                                ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                                : "bg-[#211A16] text-[#F8F5F0] hover:bg-[#342A24]"
+                            }`}
+                          >
+                            {isApplied ? "Applied" : "Apply"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 pt-3 border-t border-[#D8CFC4] text-[13px]">

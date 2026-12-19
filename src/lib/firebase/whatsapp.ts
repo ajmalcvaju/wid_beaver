@@ -83,7 +83,7 @@ export async function uploadPromoImage(file: File): Promise<string> {
   if (isFirebaseConfigured && auth?.currentUser) {
     try {
       const idToken = await auth.currentUser.getIdToken();
-      const signRes = await fetch("/api/cloudinary/sign", {
+      const signRes = await fetch("/api/cloudinary/sign/", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -149,7 +149,7 @@ export async function sendWhatsAppPromoCampaign(
 ): Promise<SendWhatsAppPromoResult> {
   if (isFirebaseConfigured && auth?.currentUser) {
     const idToken = await auth.currentUser.getIdToken();
-    const res = await fetch("/api/whatsapp/promo", {
+    const res = await fetch("/api/whatsapp/promo/", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

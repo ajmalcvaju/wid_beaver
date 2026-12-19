@@ -1,4 +1,6 @@
 import Image from "next/image";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { SITE_CONFIG } from "@/config/site";
 
 export function PackagingShowcaseSection() {
@@ -6,11 +8,11 @@ export function PackagingShowcaseSection() {
 
   return (
     <section
-      aria-labelledby="packaging-showcase-heading"
+      aria-labelledby="tshirt-categories-heading"
       className="w-full bg-[#F8F5F0] border-t border-[#EAE2D8] py-16 lg:py-20 overflow-hidden"
     >
       <div className="max-w-[1360px] mx-auto px-6 sm:px-10">
-        {/* Giant Watermarked Title + Centered Brand Name + Italic Subtitle */}
+        {/* Giant Watermarked Title + Centered Heading + Italic Subtitle */}
         <div className="relative text-center">
           <p
             aria-hidden="true"
@@ -19,7 +21,7 @@ export function PackagingShowcaseSection() {
             {packagingShowcase.watermark}
           </p>
           <h2
-            id="packaging-showcase-heading"
+            id="tshirt-categories-heading"
             className="relative z-10 -mt-5 sm:-mt-8 lg:-mt-10 font-serif text-[20px] sm:text-[23px] tracking-[0.2em] uppercase text-[#211A16] font-normal"
           >
             {packagingShowcase.brandTitle}
@@ -29,30 +31,43 @@ export function PackagingShowcaseSection() {
           </p>
         </div>
 
-        {/* 4-Column Packaging Cards */}
+        {/* 4-Column Interactive T-Shirt Category Cards */}
         <div className="mt-11 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {packagingShowcase.items.map((item) => (
-            <article
+            <Link
               key={item.title}
-              className="rounded-[10px] bg-[#EAE3DA] border border-[#E2D9CE] p-3.5 pb-6 shadow-[0_2px_10px_rgba(33,26,22,0.03)] flex flex-col"
+              href={item.href}
+              className="group rounded-2xl bg-[#EAE3DA] border border-[#E2D9CE] p-3.5 pb-6 shadow-[0_2px_10px_rgba(33,26,22,0.03)] hover:shadow-[0_14px_32px_rgba(33,26,22,0.09)] hover:border-[#CBBFB0] transition-all duration-300 flex flex-col"
             >
-              <div className="relative aspect-[4/3] w-full rounded-[6px] overflow-hidden bg-[#DDD4C8]">
+              <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#DDD4C8]">
                 <Image
                   src={item.image}
                   alt={`WildBeaver ${item.title}`}
                   fill
                   quality={80}
                   sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  className="object-cover object-center"
+                  className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
                 />
+                {item.badge && (
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#211A16]/85 backdrop-blur-xs text-[#F8F5F0] text-[9.5px] font-semibold tracking-[0.14em] uppercase">
+                    {item.badge}
+                  </span>
+                )}
               </div>
-              <h3 className="mt-5 text-center text-[12px] font-semibold tracking-[0.11em] uppercase text-[#211A16]">
+
+              <h3 className="mt-5 text-center text-[12.5px] font-semibold tracking-[0.13em] uppercase text-[#211A16] group-hover:text-[#A98B5E] transition-colors">
                 {item.title}
               </h3>
-              <p className="mt-2 text-center text-[11.5px] leading-[1.6] text-[#6B5F56] px-2">
+
+              <p className="mt-2 text-center text-[11.5px] leading-[1.6] text-[#6B5F56] px-2 flex-1">
                 {item.description}
               </p>
-            </article>
+
+              <span className="mt-4 inline-flex items-center justify-center gap-1.5 text-[10.5px] font-semibold tracking-[0.15em] uppercase text-[#211A16] group-hover:text-[#A98B5E] transition-colors">
+                Shop Category
+                <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-1" />
+              </span>
+            </Link>
           ))}
         </div>
       </div>

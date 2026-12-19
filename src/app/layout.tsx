@@ -39,8 +39,18 @@ export default function RootLayout({
   const webJsonLd = getWebsiteJsonLd();
 
   return (
-    <html lang="en" className={`${playfair.variable} ${inter.variable}`}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${playfair.variable} ${inter.variable}`}
+    >
       <head>
+        <link rel="preload" as="image" href="/images/wildbeaver-logo.png" />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(sessionStorage.getItem('wb_intro_seen_v1')||location.pathname.indexOf('/admin')===0){document.documentElement.dataset.wbIntro='skip';}}catch(e){}`,
+          }}
+        />
         <link
           rel="preconnect"
           href="https://res.cloudinary.com"
