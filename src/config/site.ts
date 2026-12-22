@@ -154,8 +154,8 @@ export const SITE_CONFIG = {
     },
   ],
   communityMedia: {
-    image: "/images/community-showcase.jpg",
-    alt: "WildBeaver heavyweight cotton screen print detail",
+    image: "/images/community-lifestyle.jpg",
+    alt: "WildBeaver Untamed Black heavyweight tee worn outdoors at sunrise",
   },
   footer: {
     blurb:

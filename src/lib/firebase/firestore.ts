@@ -9,7 +9,11 @@ import {
   query,
   where,
   orderBy,
+  limit,
+  startAfter,
   onSnapshot,
+  type DocumentSnapshot,
+  type QueryDocumentSnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
 import { db, isFirebaseConfigured } from "./client";
@@ -47,6 +51,66 @@ const LOCAL_REVIEWS_KEY = "wb_reviews_v1";
 const LOCAL_SETTINGS_KEY = "wb_settings_v1";
 const LOCAL_MESSAGES_KEY = "wb_messages_v1";
 
+// Lightweight in-memory TTL + in-flight request deduplication cache
+const MEM_CACHE_TTL_MS = 30_000;
+const memCache = new Map<string, { data: unknown; expiresAt: number }>();
+const inflight = new Map<string, Promise<unknown>>();
+
+function getMem<T>(key: string): T | null {
+  const entry = memCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    memCache.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+
+function setMem<T>(key: string, data: T, ttlMs = MEM_CACHE_TTL_MS): void {
+  memCache.set(key, { data, expiresAt: Date.now() + ttlMs });
+}
+
+function invalidateMem(prefix: string): void {
+  for (const key of memCache.keys()) {
+    if (key.startsWith(prefix)) memCache.delete(key);
+  }
+}
+
+async function dedupeFetch<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  ttlMs = MEM_CACHE_TTL_MS
+): Promise<T> {
+  const cached = getMem<T>(key);
+  if (cached !== null) return cached;
+  const existing = inflight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const promise = fetcher()
+    .then((result) => {
+      setMem(key, result, ttlMs);
+      inflight.delete(key);
+      return result;
+    })
+    .catch((err) => {
+      inflight.delete(key);
+      throw err;
+    });
+  inflight.set(key, promise);
+  return promise;
+}
+
+export function getCachedProducts(): Product[] {
+  return readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
+}
+
+export function getCachedStoreSettings(): StoreSettings {
+  return readLocal<StoreSettings>(LOCAL_SETTINGS_KEY, DEFAULT_STORE_SETTINGS);
+}
+
+export function getCachedCoupons(): Coupon[] {
+  return readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
+}
+
 function readLocal<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
@@ -76,6 +140,8 @@ export function subscribeProducts(onUpdate: (products: Product[]) => void): Unsu
           const list = snap.docs
             .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
             .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          setMem("products:all", list);
+          writeLocal(LOCAL_PRODUCTS_KEY, list);
           onUpdate(list);
         } else {
           onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS));
@@ -99,10 +165,13 @@ export function subscribeStoreSettings(
       doc(db, "settings", "storefront"),
       (snap) => {
         if (snap.exists()) {
-          onUpdate({
+          const merged: StoreSettings = {
             ...DEFAULT_STORE_SETTINGS,
             ...(snap.data() as Partial<StoreSettings>),
-          });
+          };
+          setMem("settings:storefront", merged);
+          writeLocal(LOCAL_SETTINGS_KEY, merged);
+          onUpdate(merged);
         } else {
           onUpdate(readLocal<StoreSettings>(LOCAL_SETTINGS_KEY, DEFAULT_STORE_SETTINGS));
         }
@@ -117,22 +186,53 @@ export function subscribeStoreSettings(
 }
 
 export async function fetchProducts(): Promise<Product[]> {
-  if (isFirebaseConfigured && db) {
-    try {
-      const snap = await getDocs(collection(db, "products"));
-      if (!snap.empty) {
-        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }));
+  return dedupeFetch("products:all", async () => {
+    if (isFirebaseConfigured && db) {
+      try {
+        const snap = await getDocs(collection(db, "products"));
+        if (!snap.empty) {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
+            .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          writeLocal(LOCAL_PRODUCTS_KEY, list);
+          return list;
+        }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
     }
-  }
-  return readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
+    return readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
+  });
 }
 
 export async function fetchProductBySlug(slug: string): Promise<Product | null> {
-  const all = await fetchProducts();
-  return all.find((p) => p.slug === slug) ?? null;
+  // Check already-cached products list in memory first (0ms, 0 Firestore reads!)
+  const cachedAll = getMem<Product[]>("products:all");
+  if (cachedAll) {
+    const found = cachedAll.find((p) => p.slug === slug);
+    if (found) return found;
+  }
+
+  return dedupeFetch(`products:slug:${slug}`, async () => {
+    if (isFirebaseConfigured && db) {
+      try {
+        const q = query(
+          collection(db, "products"),
+          where("slug", "==", slug),
+          limit(1)
+        );
+        const snap = await getDocs(q);
+        if (!snap.empty) {
+          const d = snap.docs[0];
+          return { id: d.id, ...(d.data() as Omit<Product, "id">) };
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    const local = readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
+    return local.find((p) => p.slug === slug) ?? null;
+  });
 }
 
 export async function saveProduct(product: Product): Promise<void> {
@@ -140,6 +240,7 @@ export async function saveProduct(product: Product): Promise<void> {
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, "products", product.id), payload);
   }
+  invalidateMem("products:");
   const current = readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
   const exists = current.some((p) => p.id === product.id);
   const next = exists
@@ -152,6 +253,7 @@ export async function removeProduct(productId: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, "products", productId));
   }
+  invalidateMem("products:");
   const current = readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
   writeLocal(
     LOCAL_PRODUCTS_KEY,
@@ -179,21 +281,65 @@ export async function decrementInventoryForItems(items: CartItem[]): Promise<voi
   }
 }
 
-export async function fetchOrders(userId?: string): Promise<Order[]> {
+export interface PaginatedResult<T> {
+  items: T[];
+  lastDoc: QueryDocumentSnapshot | DocumentSnapshot | null;
+  hasMore: boolean;
+}
+
+export async function fetchOrdersPage(
+  pageSize = 25,
+  cursor: QueryDocumentSnapshot | DocumentSnapshot | null = null,
+  userId?: string
+): Promise<PaginatedResult<Order>> {
   if (isFirebaseConfigured && db) {
     try {
       const ref = collection(db, "orders");
-      const q = userId
-        ? query(ref, where("userId", "==", userId), orderBy("createdAt", "desc"))
-        : query(ref, orderBy("createdAt", "desc"));
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, "id">) }));
+      const constraints = [
+        ...(userId ? [where("userId", "==", userId)] : []),
+        orderBy("createdAt", "desc"),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(pageSize + 1),
+      ];
+      const snap = await getDocs(query(ref, ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      return {
+        items: pageDocs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, "id">) })),
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore,
+      };
     } catch {
-      // fallback
+      // fallback below
     }
   }
   const all = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
-  return userId ? all.filter((o) => o.userId === userId) : all;
+  const filtered = userId ? all.filter((o) => o.userId === userId) : all;
+  return { items: filtered.slice(0, pageSize), lastDoc: null, hasMore: false };
+}
+
+export async function fetchOrders(userId?: string): Promise<Order[]> {
+  const cacheKey = userId ? `orders:user:${userId}` : "orders:all";
+  return dedupeFetch(
+    cacheKey,
+    async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const ref = collection(db, "orders");
+          const q = userId
+            ? query(ref, where("userId", "==", userId), orderBy("createdAt", "desc"), limit(50))
+            : query(ref, orderBy("createdAt", "desc"), limit(100));
+          const snap = await getDocs(q);
+          return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, "id">) }));
+        } catch {
+          // fallback
+        }
+      }
+      const all = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
+      return userId ? all.filter((o) => o.userId === userId) : all;
+    },
+    15_000
+  );
 }
 
 export async function fetchOrderByNumber(orderNumber: string): Promise<Order | null> {
@@ -202,7 +348,8 @@ export async function fetchOrderByNumber(orderNumber: string): Promise<Order | n
     try {
       const q = query(
         collection(db, "orders"),
-        where("orderNumber", "==", normalized)
+        where("orderNumber", "==", normalized),
+        limit(1)
       );
       const snap = await getDocs(q);
       if (!snap.empty) {
@@ -221,6 +368,7 @@ export async function createOrder(order: Order): Promise<Order> {
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, "orders", order.id), order);
   }
+  invalidateMem("orders:");
   const current = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
   writeLocal(LOCAL_ORDERS_KEY, [order, ...current]);
   await decrementInventoryForItems(order.items);
@@ -240,6 +388,7 @@ export async function updateOrderStatus(
       updatedAt,
     });
   }
+  invalidateMem("orders:");
   const current = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
   writeLocal(
     LOCAL_ORDERS_KEY,
@@ -257,17 +406,24 @@ export async function updateOrderStatus(
 }
 
 export async function fetchCoupons(): Promise<Coupon[]> {
-  if (isFirebaseConfigured && db) {
-    try {
-      const snap = await getDocs(collection(db, "coupons"));
-      if (!snap.empty) {
-        return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coupon, "id">) }));
+  return dedupeFetch("coupons:all", async () => {
+    if (isFirebaseConfigured && db) {
+      try {
+        const snap = await getDocs(collection(db, "coupons"));
+        if (!snap.empty) {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Coupon, "id">),
+          }));
+          writeLocal(LOCAL_COUPONS_KEY, list);
+          return list;
+        }
+      } catch {
+        // fallback
       }
-    } catch {
-      // fallback
     }
-  }
-  return readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
+    return readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
+  });
 }
 
 export async function saveCoupon(coupon: Coupon): Promise<void> {
@@ -275,6 +431,7 @@ export async function saveCoupon(coupon: Coupon): Promise<void> {
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, "coupons", cleanCoupon.id), cleanCoupon);
   }
+  invalidateMem("coupons:");
   const current = readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
   const exists = current.some((c) => c.id === cleanCoupon.id);
   writeLocal(
@@ -289,6 +446,7 @@ export async function deleteCoupon(couponId: string): Promise<void> {
   if (isFirebaseConfigured && db) {
     await deleteDoc(doc(db, "coupons", couponId));
   }
+  invalidateMem("coupons:");
   const current = readLocal<Coupon[]>(LOCAL_COUPONS_KEY, SEED_COUPONS);
   writeLocal(
     LOCAL_COUPONS_KEY,
@@ -297,24 +455,31 @@ export async function deleteCoupon(couponId: string): Promise<void> {
 }
 
 export async function fetchReviewsForProduct(productId: string): Promise<Review[]> {
-  if (isFirebaseConfigured && db) {
-    try {
-      const q = query(
-        collection(db, "reviews"),
-        where("productId", "==", productId)
-      );
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        return snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<Review, "id">) }))
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return dedupeFetch(
+    `reviews:product:${productId}`,
+    async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const q = query(
+            collection(db, "reviews"),
+            where("productId", "==", productId),
+            limit(50)
+          );
+          const snap = await getDocs(q);
+          if (!snap.empty) {
+            return snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<Review, "id">) }))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          }
+        } catch {
+          // fallback
+        }
       }
-    } catch {
-      // fallback
-    }
-  }
-  const all = readLocal<Review[]>(LOCAL_REVIEWS_KEY, SEED_REVIEWS);
-  return all.filter((r) => r.productId === productId);
+      const all = readLocal<Review[]>(LOCAL_REVIEWS_KEY, SEED_REVIEWS);
+      return all.filter((r) => r.productId === productId);
+    },
+    30_000
+  );
 }
 
 export async function addProductReview(review: Review): Promise<Review> {
@@ -378,21 +543,31 @@ export async function submitContactMessage(
   return payload;
 }
 
-export async function fetchContactMessages(): Promise<ContactMessage[]> {
-  if (isFirebaseConfigured && db) {
-    try {
-      const snap = await getDocs(
-        query(collection(db, "messages"), orderBy("createdAt", "desc"))
-      );
-      return snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ContactMessage, "id">),
-      }));
-    } catch {
-      // fallback
-    }
-  }
-  return readLocal<ContactMessage[]>(LOCAL_MESSAGES_KEY, []);
+export async function fetchContactMessages(pageSize = 50): Promise<ContactMessage[]> {
+  return dedupeFetch(
+    `messages:latest:${pageSize}`,
+    async () => {
+      if (isFirebaseConfigured && db) {
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, "messages"),
+              orderBy("createdAt", "desc"),
+              limit(pageSize)
+            )
+          );
+          return snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ContactMessage, "id">),
+          }));
+        } catch {
+          // fallback
+        }
+      }
+      return readLocal<ContactMessage[]>(LOCAL_MESSAGES_KEY, []);
+    },
+    15_000
+  );
 }
 
 /** Sync signed-in user's cart & wishlist with Firestore */

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import type { DocumentSnapshot, QueryDocumentSnapshot } from "firebase/firestore";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -25,6 +26,7 @@ import {
   CreditCard,
   ClipboardList,
   MessageSquare,
+  Wallet,
   Boxes,
   RotateCcw,
   Lock,
@@ -34,8 +36,10 @@ import {
   ArrowLeft,
   Loader2,
   ShieldCheck,
+  LogOut,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { ColorImagesEditor } from "@/components/admin/products/ColorImagesEditor";
 
 const panelLoading = () => (
   <div className="bg-white rounded-[8px] border border-[#E5DDD3] p-10 text-center text-[12px] text-[#6B5F56]">
@@ -99,6 +103,13 @@ const WhatsAppPromoPanel = dynamic(
     ),
   { ssr: false, loading: panelLoading }
 );
+const WhatsAppBillingPanel = dynamic(
+  () =>
+    import("@/components/admin/marketing/WhatsAppBillingPanel").then(
+      (mod) => mod.WhatsAppBillingPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
 const InventoryManagementPanel = dynamic(
   () =>
     import("@/components/admin/inventory/InventoryManagementPanel").then(
@@ -128,15 +139,15 @@ const CouponManagementPanel = dynamic(
   { ssr: false, loading: panelLoading }
 );
 import {
-  fetchAdminAuditLogs,
-  fetchAllCustomers,
+  fetchAuditLogsPage,
+  fetchCustomersPage,
 } from "@/lib/firebase/customers";
-import { fetchAllPayments } from "@/lib/firebase/payments";
+import { fetchPaymentsPage } from "@/lib/firebase/payments";
 import {
   fetchProducts,
   saveProduct,
   removeProduct,
-  fetchOrders,
+  fetchOrdersPage,
   updateOrderStatus,
   fetchCoupons,
   saveCoupon,
@@ -180,6 +191,7 @@ type TabId =
   | "review-settings"
   | "coupons"
   | "whatsapp-promos"
+  | "whatsapp-billing"
   | "messages"
   | "audit"
   | "storefront";
@@ -187,18 +199,42 @@ type TabId =
 const ALL_SIZES: TeeSize[] = ["S", "M", "L", "XL", "XXL"];
 
 export default function AdminDashboardPage() {
-  const { user, signIn, refreshCoupons, banners } = useStore();
+  const {
+    user,
+    signIn,
+    signOut,
+    refreshCoupons,
+    banners,
+    products: liveProducts,
+    coupons: liveCoupons,
+    settings: liveSettings,
+  } = useStore();
   const [tab, setTab] = useState<TabId>("overview");
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>(liveProducts);
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<UserProfile[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
-  const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>(liveCoupons);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
-  const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [settings, setSettings] = useState<StoreSettings | null>(liveSettings);
   const [toast, setToast] = useState("");
   const [seeding, setSeeding] = useState(false);
+
+  // Firestore cursor-based pagination state
+  const [ordersCursor, setOrdersCursor] = useState<QueryDocumentSnapshot | DocumentSnapshot | null>(null);
+  const [ordersHasMore, setOrdersHasMore] = useState(false);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+
+  const [customersCursor, setCustomersCursor] = useState<QueryDocumentSnapshot | DocumentSnapshot | null>(null);
+  const [customersHasMore, setCustomersHasMore] = useState(false);
+  const [loadingMoreCustomers, setLoadingMoreCustomers] = useState(false);
+
+  const [paymentsCursor, setPaymentsCursor] = useState<QueryDocumentSnapshot | DocumentSnapshot | null>(null);
+  const [paymentsHasMore, setPaymentsHasMore] = useState(false);
+  const [loadingMorePayments, setLoadingMorePayments] = useState(false);
+
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   // Admin sign-in
   const [adminEmail, setAdminEmail] = useState("admin@wildbeaver.in");
@@ -229,6 +265,7 @@ export default function AdminDashboardPage() {
   const [newImages, setNewImages] = useState<string[]>([
     "/images/products/untamed-black.jpg",
   ]);
+  const [newColorImages, setNewColorImages] = useState<Record<string, string[]>>({});
   const [newImageUrlInput, setNewImageUrlInput] = useState("");
   const [uploading, setUploading] = useState(false);
 
@@ -264,33 +301,146 @@ export default function AdminDashboardPage() {
     setTimeout(() => setToast(""), 3500);
   };
 
-  const refreshAdminData = async () => {
-    const [prods, ords, custs, pays, logs, cpns, msgs, setts] = await Promise.all([
-      fetchProducts(),
-      fetchOrders(),
-      fetchAllCustomers(),
-      fetchAllPayments(),
-      fetchAdminAuditLogs(),
-      fetchCoupons(),
-      fetchContactMessages(),
-      fetchStoreSettings(),
-    ]);
-    setProducts(prods);
-    setOrders(ords);
-    setCustomers(custs);
-    setPayments(pays);
-    setAuditLogs(logs);
-    setCoupons(cpns);
-    setMessages(msgs);
-    setSettings(setts);
-  };
+  // Keep admin view synced immediately with live StoreContext cache (zero extra reads on open)
+  useEffect(() => {
+    if (liveProducts.length > 0) setProducts(liveProducts);
+  }, [liveProducts]);
 
   useEffect(() => {
-    if (user?.role === "admin") {
-      refreshAdminData();
+    if (liveCoupons.length > 0) setCoupons(liveCoupons);
+  }, [liveCoupons]);
+
+  useEffect(() => {
+    setSettings(liveSettings);
+  }, [liveSettings]);
+
+  const loadOrdersInitial = async () => {
+    const res = await fetchOrdersPage(25, null);
+    setOrders(res.items);
+    setOrdersCursor(res.lastDoc);
+    setOrdersHasMore(res.hasMore);
+    loadedSlicesRef.current.add("orders");
+  };
+
+  const loadMoreOrders = async () => {
+    if (!ordersHasMore || !ordersCursor || loadingMoreOrders) return;
+    setLoadingMoreOrders(true);
+    try {
+      const res = await fetchOrdersPage(25, ordersCursor);
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        return [...prev, ...res.items.filter((o) => !seen.has(o.id))];
+      });
+      setOrdersCursor(res.lastDoc);
+      setOrdersHasMore(res.hasMore);
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  };
+
+  const loadCustomersInitial = async () => {
+    const res = await fetchCustomersPage(30, null);
+    setCustomers(res.items);
+    setCustomersCursor(res.lastDoc);
+    setCustomersHasMore(res.hasMore);
+    loadedSlicesRef.current.add("customers");
+  };
+
+  const loadMoreCustomers = async () => {
+    if (!customersHasMore || !customersCursor || loadingMoreCustomers) return;
+    setLoadingMoreCustomers(true);
+    try {
+      const res = await fetchCustomersPage(30, customersCursor);
+      setCustomers((prev) => {
+        const seen = new Set(prev.map((c) => c.uid));
+        return [...prev, ...res.items.filter((c) => !seen.has(c.uid))];
+      });
+      setCustomersCursor(res.lastDoc);
+      setCustomersHasMore(res.hasMore);
+    } finally {
+      setLoadingMoreCustomers(false);
+    }
+  };
+
+  const loadPaymentsInitial = async () => {
+    const res = await fetchPaymentsPage(25, null);
+    setPayments(res.items);
+    setPaymentsCursor(res.lastDoc);
+    setPaymentsHasMore(res.hasMore);
+    loadedSlicesRef.current.add("payments");
+  };
+
+  const loadMorePayments = async () => {
+    if (!paymentsHasMore || !paymentsCursor || loadingMorePayments) return;
+    setLoadingMorePayments(true);
+    try {
+      const res = await fetchPaymentsPage(25, paymentsCursor);
+      setPayments((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...res.items.filter((p) => !seen.has(p.id))];
+      });
+      setPaymentsCursor(res.lastDoc);
+      setPaymentsHasMore(res.hasMore);
+    } finally {
+      setLoadingMorePayments(false);
+    }
+  };
+
+  const loadAuditInitial = async () => {
+    const res = await fetchAuditLogsPage(25, null);
+    setAuditLogs(res.items);
+    loadedSlicesRef.current.add("audit");
+  };
+
+  const loadMessagesInitial = async () => {
+    const msgs = await fetchContactMessages(50);
+    setMessages(msgs);
+    loadedSlicesRef.current.add("messages");
+  };
+
+  const refreshAdminData = async () => {
+    await Promise.all([
+      loadOrdersInitial(),
+      loadCustomersInitial(),
+      loadPaymentsInitial(),
+      loadAuditInitial(),
+      ...(loadedSlicesRef.current.has("messages") ? [loadMessagesInitial()] : []),
+    ]);
+  };
+
+  // Lazy-load only the Firestore slices required for the active admin tab
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    const loaded = loadedSlicesRef.current;
+    const tasks: Promise<void>[] = [];
+
+    if (tab === "overview") {
+      if (!loaded.has("orders")) tasks.push(loadOrdersInitial());
+      if (!loaded.has("customers")) tasks.push(loadCustomersInitial());
+      if (!loaded.has("payments")) tasks.push(loadPaymentsInitial());
+      if (!loaded.has("audit")) tasks.push(loadAuditInitial());
+    } else if (tab === "orders" || tab === "coupons") {
+      if (!loaded.has("orders")) tasks.push(loadOrdersInitial());
+    } else if (tab === "customers") {
+      if (!loaded.has("customers")) tasks.push(loadCustomersInitial());
+      if (!loaded.has("orders")) tasks.push(loadOrdersInitial());
+      if (!loaded.has("payments")) tasks.push(loadPaymentsInitial());
+    } else if (tab === "payments") {
+      if (!loaded.has("payments")) tasks.push(loadPaymentsInitial());
+    } else if (tab === "whatsapp-promos") {
+      if (!loaded.has("customers")) tasks.push(loadCustomersInitial());
+      if (!loaded.has("orders")) tasks.push(loadOrdersInitial());
+    } else if (tab === "messages") {
+      if (!loaded.has("messages")) tasks.push(loadMessagesInitial());
+    } else if (tab === "audit") {
+      if (!loaded.has("audit")) tasks.push(loadAuditInitial());
+    }
+
+    if (tasks.length > 0) {
+      Promise.all(tasks).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [tab, user?.uid, user?.role]);
 
   if (!user || user.role !== "admin") {
     return (
@@ -525,9 +675,25 @@ export default function AdminDashboardPage() {
     if (newArrival) selectedCollections.push("new-arrivals");
     if (newCategory === "combos") selectedCollections.push("combos");
 
+    // Clean per-colour images map (keep only active colours with at least 1 image)
+    const cleanedColorImages: Record<string, string[]> = {};
+    for (const c of finalColors) {
+      const list = (newColorImages[c.name] || []).map((u) => u.trim()).filter(Boolean);
+      if (list.length > 0) cleanedColorImages[c.name] = list;
+    }
+    const firstColorImgs =
+      cleanedColorImages[finalColors[0]?.name] ||
+      Object.values(cleanedColorImages)[0] ||
+      [];
+    const cleanedCommon = newImages.map((u) => u.trim()).filter(Boolean);
+    const hasOnlyPlaceholder =
+      cleanedCommon.length === 1 &&
+      cleanedCommon[0] === "/images/products/untamed-black.jpg";
     const finalImages =
-      newImages.filter((u) => u.trim()).length > 0
-        ? newImages.filter((u) => u.trim())
+      !hasOnlyPlaceholder && cleanedCommon.length > 0
+        ? cleanedCommon
+        : firstColorImgs.length > 0
+        ? firstColorImgs
         : ["/images/products/untamed-black.jpg"];
 
     const prod: Product = {
@@ -545,6 +711,9 @@ export default function AdminDashboardPage() {
       price: priceNum,
       compareAtPrice: compareNum,
       images: finalImages,
+      ...(Object.keys(cleanedColorImages).length > 0
+        ? { colorImages: cleanedColorImages }
+        : {}),
       sizes: finalSizes,
       colors: finalColors,
       variants: generatedVariants,
@@ -564,6 +733,7 @@ export default function AdminDashboardPage() {
     setNewDescription("");
     setNewVariantInventory({});
     setNewImages(["/images/products/untamed-black.jpg"]);
+    setNewColorImages({});
     setNewImageUrlInput("");
     setShowAddProductForm(false);
     notify(`Added product "${prod.name}"`);
@@ -624,10 +794,28 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     if (!editingProduct) return;
     const synced = ensureVariantMatrix(editingProduct);
-    await saveProduct(synced);
-    setProducts((prev) => prev.map((p) => (p.id === synced.id ? synced : p)));
+    // Clean per-colour images map and sync fallback primary images if needed
+    const cleanedColorImages: Record<string, string[]> = {};
+    for (const c of synced.colors) {
+      const list = (synced.colorImages?.[c.name] || [])
+        .map((u) => u.trim())
+        .filter(Boolean);
+      if (list.length > 0) cleanedColorImages[c.name] = list;
+    }
+    const firstColorImgs =
+      cleanedColorImages[synced.colors[0]?.name] ||
+      Object.values(cleanedColorImages)[0] ||
+      [];
+    const cleanedCommon = (synced.images || []).map((u) => u.trim()).filter(Boolean);
+    const finalProduct: Product = {
+      ...synced,
+      images: cleanedCommon.length > 0 ? cleanedCommon : firstColorImgs,
+      colorImages: cleanedColorImages,
+    };
+    await saveProduct(finalProduct);
+    setProducts((prev) => prev.map((p) => (p.id === finalProduct.id ? finalProduct : p)));
     setEditingProduct(null);
-    notify(`Updated "${synced.name}"`);
+    notify(`Updated "${finalProduct.name}"`);
   }
 
   const categories: ProductCategoryOption[] =
@@ -870,6 +1058,14 @@ export default function AdminDashboardPage() {
           >
             View Storefront →
           </Link>
+          <button
+            type="button"
+            onClick={() => signOut()}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 border border-red-200 bg-red-50 text-red-700 rounded-md hover:bg-red-100 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Logout
+          </button>
         </div>
       </div>
 
@@ -926,6 +1122,11 @@ export default function AdminDashboardPage() {
               icon: MessageSquare,
             },
             {
+              id: "whatsapp-billing" as const,
+              label: "WhatsApp Billing",
+              icon: Wallet,
+            },
+            {
               id: "messages" as const,
               label: `Messages (${messages.length})`,
               icon: Mail,
@@ -953,6 +1154,17 @@ export default function AdminDashboardPage() {
               </button>
             );
           })}
+
+          <div className="pt-3 mt-3 border-t border-neutral-200">
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>Logout</span>
+            </button>
+          </div>
         </aside>
 
         {/* Main Panel */}
@@ -1300,106 +1512,16 @@ export default function AdminDashboardPage() {
                       ))}
                     </div>
 
-                    {/* Product Images (Multiple) */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <label className="block text-xs text-neutral-500">
-                          Product Images ({newImages.length})
-                        </label>
-                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50">
-                          <Upload className="w-3.5 h-3.5" />
-                          {uploading ? "Uploading..." : "Upload Images"}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            multiple
-                            className="hidden"
-                            onChange={(e) =>
-                              handleMultiImageUpload(e, (urls) =>
-                                setNewImages((prev) => {
-                                  const cleaned = prev.filter(
-                                    (u) =>
-                                      u !== "/images/products/untamed-black.jpg" ||
-                                      prev.length > 1
-                                  );
-                                  return [...cleaned, ...urls];
-                                })
-                              )
-                            }
-                          />
-                        </label>
-                      </div>
-
-                      {newImages.length > 0 && (
-                        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                          {newImages.map((imgUrl, idx) => (
-                            <div
-                              key={`${imgUrl}-${idx}`}
-                              className="group relative rounded-lg border border-neutral-200 overflow-hidden bg-neutral-50 aspect-[4/5]"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={imgUrl}
-                                alt={`Product image ${idx + 1}`}
-                                className="w-full h-full object-cover"
-                              />
-                              {idx === 0 && (
-                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#211A16] text-white text-[9px] font-semibold uppercase tracking-wider">
-                                  Main
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setNewImages((prev) =>
-                                    prev.filter((_, i) => i !== idx)
-                                  )
-                                }
-                                title="Remove image"
-                                className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white hover:bg-red-600 transition-colors cursor-pointer"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                              {idx > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setNewImages((prev) => [
-                                      prev[idx],
-                                      ...prev.filter((_, i) => i !== idx),
-                                    ])
-                                  }
-                                  className="absolute bottom-1.5 inset-x-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-medium hover:bg-[#211A16] cursor-pointer"
-                                >
-                                  Set as Main
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-2">
-                        <input
-                          value={newImageUrlInput}
-                          onChange={(e) => setNewImageUrlInput(e.target.value)}
-                          placeholder="Or paste image URL and click Add..."
-                          className="flex-1 px-3 py-2 border rounded-md text-xs"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = newImageUrlInput.trim();
-                            if (!url) return;
-                            setNewImages((prev) => [...prev, url]);
-                            setNewImageUrlInput("");
-                          }}
-                          className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
-                        >
-                          + Add URL
-                        </button>
-                      </div>
-                    </div>
+                    {/* Per-Colour & Common Product Images */}
+                    <ColorImagesEditor
+                      colors={newColors}
+                      colorImages={newColorImages}
+                      commonImages={newImages}
+                      uploading={uploading}
+                      onUploadFiles={handleMultiImageUpload}
+                      onChangeColorImages={setNewColorImages}
+                      onChangeCommonImages={setNewImages}
+                    />
 
                     <div className="flex items-center justify-end gap-2.5 pt-2">
                       <button
@@ -1503,32 +1625,77 @@ export default function AdminDashboardPage() {
           )}
 
           {tab === "customers" && (
-            <CustomerManagementPanel
-              customers={customers}
-              orders={orders}
-              payments={payments}
-              adminUid={user.uid}
-              onRefresh={refreshAdminData}
-              onNotify={notify}
-            />
+            <div className="space-y-4">
+              <CustomerManagementPanel
+                customers={customers}
+                orders={orders}
+                payments={payments}
+                adminUid={user.uid}
+                onRefresh={refreshAdminData}
+                onNotify={notify}
+              />
+              {customersHasMore && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={loadMoreCustomers}
+                    disabled={loadingMoreCustomers}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-[#211A16] hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMoreCustomers && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {loadingMoreCustomers ? "Loading more customers..." : "Load More Customers"}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           {tab === "orders" && (
-            <OrderManagementPanel
-              orders={orders}
-              adminUid={user.uid}
-              onRefresh={refreshAdminData}
-              onNotify={notify}
-            />
+            <div className="space-y-4">
+              <OrderManagementPanel
+                orders={orders}
+                adminUid={user.uid}
+                onRefresh={refreshAdminData}
+                onNotify={notify}
+              />
+              {ordersHasMore && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={loadMoreOrders}
+                    disabled={loadingMoreOrders}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-[#211A16] hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMoreOrders && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {loadingMoreOrders ? "Loading more orders..." : "Load More Orders"}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           {tab === "payments" && (
-            <PaymentManagementPanel
-              payments={payments}
-              adminUid={user.uid}
-              onRefresh={refreshAdminData}
-              onNotify={notify}
-            />
+            <div className="space-y-4">
+              <PaymentManagementPanel
+                payments={payments}
+                adminUid={user.uid}
+                onRefresh={refreshAdminData}
+                onNotify={notify}
+              />
+              {paymentsHasMore && (
+                <div className="flex justify-center pt-1">
+                  <button
+                    type="button"
+                    onClick={loadMorePayments}
+                    disabled={loadingMorePayments}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-neutral-300 bg-white text-xs font-medium text-[#211A16] hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {loadingMorePayments && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {loadingMorePayments ? "Loading more payments..." : "Load More Payments"}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           {tab === "coupons" && (
@@ -1778,6 +1945,10 @@ export default function AdminDashboardPage() {
               adminEmail={user?.email || "admin@wildbeaver.in"}
               onNotify={notify}
             />
+          )}
+
+          {tab === "whatsapp-billing" && (
+            <WhatsAppBillingPanel onNotify={notify} />
           )}
 
           {tab === "inventory" && (
@@ -2197,121 +2368,24 @@ export default function AdminDashboardPage() {
                 })}
               </div>
             </div>
-            {/* Product Images (Multiple) */}
-            <div className="space-y-2.5 pt-2 border-t border-neutral-100">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs text-neutral-500">
-                  Product Images ({editingProduct.images?.length || 0})
-                </label>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-300 rounded-md text-xs font-medium cursor-pointer hover:bg-neutral-50">
-                  <Upload className="w-3.5 h-3.5" />
-                  {uploading ? "Uploading..." : "Upload Images"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(e) =>
-                      handleMultiImageUpload(e, (urls) =>
-                        setEditingProduct((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                images: [...(prev.images || []), ...urls],
-                              }
-                            : prev
-                        )
-                      )
-                    }
-                  />
-                </label>
-              </div>
-
-              {(editingProduct.images || []).length > 0 ? (
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                  {editingProduct.images.map((imgUrl, idx) => (
-                    <div
-                      key={`${imgUrl}-${idx}`}
-                      className="group relative rounded-lg border border-neutral-200 overflow-hidden bg-neutral-50 aspect-[4/5]"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={imgUrl}
-                        alt={`${editingProduct.name} image ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                      {idx === 0 && (
-                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#211A16] text-white text-[9px] font-semibold uppercase tracking-wider">
-                          Main
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingProduct({
-                            ...editingProduct,
-                            images: editingProduct.images.filter(
-                              (_, i) => i !== idx
-                            ),
-                          })
-                        }
-                        title="Remove image"
-                        className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-white hover:bg-red-600 transition-colors cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                      {idx > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingProduct({
-                              ...editingProduct,
-                              images: [
-                                editingProduct.images[idx],
-                                ...editingProduct.images.filter(
-                                  (_, i) => i !== idx
-                                ),
-                              ],
-                            })
-                          }
-                          className="absolute bottom-1.5 inset-x-1.5 py-0.5 rounded bg-black/70 text-white text-[9px] font-medium hover:bg-[#211A16] cursor-pointer"
-                        >
-                          Set as Main
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-neutral-400 italic">
-                  No images yet — upload or paste an image URL below.
-                </p>
-              )}
-
-              <div className="flex items-center gap-2">
-                <input
-                  value={editImageUrlInput}
-                  onChange={(e) => setEditImageUrlInput(e.target.value)}
-                  placeholder="Or paste image URL and click Add..."
-                  className="flex-1 px-3 py-2 border rounded-md text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url = editImageUrlInput.trim();
-                    if (!url) return;
-                    setEditingProduct({
-                      ...editingProduct,
-                      images: [...(editingProduct.images || []), url],
-                    });
-                    setEditImageUrlInput("");
-                  }}
-                  className="px-3 py-2 border border-neutral-300 rounded-md text-xs font-medium hover:bg-neutral-50 cursor-pointer shrink-0"
-                >
-                  + Add URL
-                </button>
-              </div>
-            </div>
+            {/* Per-Colour & Common Product Images */}
+            <ColorImagesEditor
+              colors={editingProduct.colors || []}
+              colorImages={editingProduct.colorImages || {}}
+              commonImages={editingProduct.images || []}
+              uploading={uploading}
+              onUploadFiles={handleMultiImageUpload}
+              onChangeColorImages={(nextColorImages) =>
+                setEditingProduct((prev) =>
+                  prev ? { ...prev, colorImages: nextColorImages } : prev
+                )
+              }
+              onChangeCommonImages={(nextImages) =>
+                setEditingProduct((prev) =>
+                  prev ? { ...prev, images: nextImages } : prev
+                )
+              }
+            />
 
             <div className="flex justify-end gap-2 pt-2">
               <button

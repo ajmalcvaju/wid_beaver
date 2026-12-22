@@ -77,15 +77,15 @@ export function CommunitySection() {
           </div>
         </div>
 
-        {/* Right Dark-Framed Studio Showcase Card */}
+        {/* Right Lifestyle Showcase Card */}
         <div className="lg:col-span-7 lg:pl-8">
-          <div className="rounded-[12px] overflow-hidden bg-[#0A0908] shadow-[0_14px_34px_rgba(33,26,22,0.14)] px-2 sm:px-10">
+          <div className="rounded-[12px] overflow-hidden bg-[#0A0908] shadow-[0_14px_34px_rgba(33,26,22,0.14)]">
             <div className="relative aspect-[16/10] w-full">
               <Image
                 src={communityMedia.image}
                 alt={communityMedia.alt}
                 fill
-                quality={80}
+                quality={85}
                 sizes="(max-width: 1024px) 100vw, 55vw"
                 className="object-cover object-center"
               />

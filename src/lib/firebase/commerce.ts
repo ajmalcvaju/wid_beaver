@@ -8,7 +8,7 @@ import {
   setDoc,
   where,
 } from "firebase/firestore";
-import { db, isFirebaseConfigured } from "./client";
+import { auth, db, isFirebaseConfigured } from "./client";
 import { createOrder } from "./firestore";
 import { createPaymentRecord } from "./payments";
 import type {
@@ -465,23 +465,28 @@ export async function adminAdjustInventoryClient(params: {
     createdAt: new Date().toISOString(),
   };
 
-  if (isFirebaseConfigured && db) {
-    const prodRef = doc(db, "products", params.productId);
-    const snap = await getDoc(prodRef);
-    if (snap.exists()) {
-      const data = snap.data() as {
-        variants?: Array<{ id: string; inventory: number }>;
-      };
-      const updatedVariants = (data.variants || []).map((v) =>
-        v.id === params.variantId ? { ...v, inventory: newAvailable } : v
-      );
-      await setDoc(
-        prodRef,
-        { variants: updatedVariants, updatedAt: new Date().toISOString() },
-        { merge: true }
-      );
+  if (isFirebaseConfigured && auth?.currentUser) {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch("/api/admin/inventory/adjust/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(params),
+    });
+    const json = (await res.json()) as {
+      newAvailable?: number;
+      movement?: InventoryMovement;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(json.error || "Failed to record stock movement.");
     }
-    await setDoc(doc(db, "inventory_movements", movement.id), movement);
+    const finalMovement = json.movement || movement;
+    const list = readLocal<InventoryMovement[]>(LOCAL_MOVEMENTS_KEY, []);
+    writeLocal(LOCAL_MOVEMENTS_KEY, [finalMovement, ...list]);
+    return { newAvailable: json.newAvailable ?? newAvailable };
   }
 
   const list = readLocal<InventoryMovement[]>(LOCAL_MOVEMENTS_KEY, []);

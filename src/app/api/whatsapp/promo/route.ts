@@ -50,28 +50,40 @@ export async function POST(req: Request) {
       );
     }
 
+    const sanitizeParam = (val: string) =>
+      val.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+
+    const defaultPromoImage =
+      process.env.WHATSAPP_PROMO_DEFAULT_IMAGE_URL?.trim() ||
+      "https://www.wildbeaver.in/images/hero-poster.jpg";
+    const resolvedHeaderImage =
+      imageUrl && /^https?:\/\//i.test(imageUrl) ? imageUrl : defaultPromoImage;
+
     const db = getAdminDb();
     const recipients: Array<{ name: string; phone: string }> = [];
+    const seenPhones = new Set<string>();
+
+    const pushRecipient = (rawName: string, rawPhone: string) => {
+      const normalized = normalizePhoneE164("+91", rawPhone);
+      if (!normalized || seenPhones.has(normalized)) return false;
+      seenPhones.add(normalized);
+      const firstName =
+        String(rawName || "Friend")
+          .trim()
+          .split(/\s+/)[0] || "Friend";
+      recipients.push({ name: firstName, phone: normalized });
+      return true;
+    };
 
     if (testPhone) {
-      const normalized = normalizePhoneE164("+91", testPhone);
-      if (!normalized) {
+      if (!pushRecipient("Friend", testPhone)) {
         return NextResponse.json({ error: "Invalid test phone number." }, { status: 400 });
       }
-      recipients.push({ name: "Friend", phone: normalized });
     } else if (audience === "imported") {
-      const seen = new Set<string>();
       for (const item of customRecipients) {
         const rawPhone = String(item?.phone || "").trim();
         if (!rawPhone) continue;
-        const normalized = normalizePhoneE164("+91", rawPhone);
-        if (!normalized || seen.has(normalized)) continue;
-        seen.add(normalized);
-        const firstName =
-          String(item?.name || "Friend")
-            .trim()
-            .split(/\s+/)[0] || "Friend";
-        recipients.push({ name: firstName, phone: normalized });
+        pushRecipient(String(item?.name || "Friend"), rawPhone);
       }
     } else {
       const usersSnap = await db.collection("users").get();
@@ -88,15 +100,12 @@ export async function POST(req: Request) {
         if (u.role === "admin" || u.accountStatus === "blocked" || u.accountStatus === "deleted") {
           return;
         }
-        const phone = String(u.phone || "").trim();
+        const phone = String(u.phone || u.normalizedPhone || "").trim();
         if (!phone) return;
         if (audience === "selected" && !customerIds.includes(docSnap.id)) return;
         if (audience === "with_orders" && (orderCounts.get(docSnap.id) || 0) < 1) return;
         if (audience === "repeat" && (orderCounts.get(docSnap.id) || 0) < 2) return;
-        recipients.push({
-          name: String(u.displayName || u.name || "Friend").split(" ")[0] || "Friend",
-          phone,
-        });
+        pushRecipient(String(u.displayName || u.name || "Friend"), phone);
       });
     }
 
@@ -113,22 +122,22 @@ export async function POST(req: Request) {
     const errors: string[] = [];
 
     for (const r of recipients) {
-      const components: Array<Record<string, unknown>> = [];
-      if (imageUrl && imageUrl.startsWith("http")) {
-        components.push({
+      // Meta template `wildbeaver_promo_offer` requires a HEADER IMAGE parameter
+      const components: Array<Record<string, unknown>> = [
+        {
           type: "header",
-          parameters: [{ type: "image", image: { link: imageUrl } }],
-        });
-      }
-      components.push({
-        type: "body",
-        parameters: [
-          { type: "text", text: r.name },
-          { type: "text", text: message },
-          { type: "text", text: offerDetails },
-          { type: "text", text: couponCode },
-        ],
-      });
+          parameters: [{ type: "image", image: { link: resolvedHeaderImage } }],
+        },
+        {
+          type: "body",
+          parameters: [
+            { type: "text", text: sanitizeParam(r.name) || "Friend" },
+            { type: "text", text: sanitizeParam(message) },
+            { type: "text", text: sanitizeParam(offerDetails) },
+            { type: "text", text: sanitizeParam(couponCode) },
+          ],
+        },
+      ];
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -153,7 +162,20 @@ export async function POST(req: Request) {
       } else {
         failedCount += 1;
         const txt = await res.text();
-        if (errors.length < 5) errors.push(`${r.phone}: ${txt.slice(0, 140)}`);
+        let errDetail = txt.slice(0, 180);
+        try {
+          const parsed = JSON.parse(txt) as {
+            error?: { code?: number; message?: string; error_data?: { details?: string } };
+          };
+          if (parsed?.error) {
+            errDetail = `#${parsed.error.code || ""} ${
+              parsed.error.error_data?.details || parsed.error.message || errDetail
+            }`;
+          }
+        } catch {
+          // keep raw slice
+        }
+        if (errors.length < 5) errors.push(`${r.phone}: ${errDetail}`);
       }
     }
 

@@ -1,4 +1,3 @@
-import { HeroSection } from "@/components/home/HeroSection";
 import { TrustStrip } from "@/components/home/TrustStrip";
 import { DarkStorySection } from "@/components/home/DarkStorySection";
 import {
@@ -16,7 +15,6 @@ export default function HomePage() {
 
   return (
     <>
-      <HeroSection />
       <PageBannerSlot pageType="HOME" position="top" />
       <TrustStrip />
       <DarkStorySection />

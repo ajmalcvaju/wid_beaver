@@ -47,8 +47,18 @@ export async function POST(req: Request) {
     const folder = folderMap[purpose] || "ecommerce/uploads";
     const resourceType: "image" | "video" = isVideo ? "video" : "image";
 
+    // Server-side visually-lossless incoming compression on Cloudinary
+    const transformation = isVideo
+      ? purpose === "review"
+        ? "c_limit,w_1280,q_auto:good"
+        : "c_limit,w_1920,q_auto:good"
+      : purpose === "promo"
+      ? "c_limit,w_1280,q_auto:good,f_jpg"
+      : "q_auto:good";
+
     const timestamp = Math.floor(Date.now() / 1000);
-    const paramsToSign = `folder=${folder}&timestamp=${timestamp}`;
+    // Cloudinary requires signed params sorted alphabetically
+    const paramsToSign = `folder=${folder}&timestamp=${timestamp}&transformation=${transformation}`;
     const signature = crypto
       .createHash("sha1")
       .update(paramsToSign + apiSecret)
@@ -59,6 +69,7 @@ export async function POST(req: Request) {
       apiKey,
       timestamp,
       folder,
+      transformation,
       signature,
       resourceType,
     });

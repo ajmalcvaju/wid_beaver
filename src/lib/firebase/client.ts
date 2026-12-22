@@ -3,6 +3,8 @@ import { getAuth, type Auth } from "firebase/auth";
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   type Firestore,
 } from "firebase/firestore";
 import { getStorage, type FirebaseStorage } from "firebase/storage";
@@ -34,7 +36,13 @@ if (isFirebaseConfigured && typeof window !== "undefined") {
   auth = getAuth(app);
   try {
     db = initializeFirestore(app, {
-      experimentalForceLongPolling: true,
+      // Enable IndexedDB persistence across tabs for instant (<10ms) repeat loads
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+      // Auto-detect long polling instead of forcing slow HTTP long-polling
+      experimentalAutoDetectLongPolling: true,
+      // Prevent Fetch Streams AbortError in React StrictMode / Next.js dev overlay
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ...({ useFetchStreams: false } as any),
     });

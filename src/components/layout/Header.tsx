@@ -2,24 +2,24 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { Search, User, ShoppingBag, Menu, X } from "lucide-react";
 import { SITE_CONFIG } from "@/config/site";
-import { WildBeaverMark } from "@/components/brand/WildBeaverMark";
 import { useStore } from "@/context/StoreContext";
 
 export function Header() {
-  const { cartCount, openCart, openSearch, user } = useStore();
+  const { cartCount, openCart, openSearch } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#F8F5F0] border-b border-[#EAE2D8]/60">
-      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 h-[74px] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+    <header className="sticky top-0 z-40 w-full bg-[#000000] border-b border-white/10">
+      <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-8 h-[78px] grid grid-cols-[1fr_auto_1fr] items-center gap-2">
         {/* Left Navigation */}
         <div className="flex items-center gap-6">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="lg:hidden p-1.5 -ml-1.5 text-[#211A16] hover:opacity-70 transition-opacity"
+            className="lg:hidden p-1.5 -ml-1.5 text-white hover:opacity-70 transition-opacity"
             aria-label="Open menu"
           >
             <Menu className="w-5 h-5 stroke-[1.5]" />
@@ -33,7 +33,7 @@ export function Header() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="text-[11px] tracking-[0.13em] uppercase text-[#211A16] hover:text-[#A98B5E] transition-colors font-medium"
+                className="text-[11px] tracking-[0.13em] uppercase text-white/90 hover:text-[#DFC28F] transition-colors font-medium"
               >
                 {item.label}
               </Link>
@@ -41,14 +41,21 @@ export function Header() {
           </nav>
         </div>
 
-        {/* Center Floating White Logo Card */}
+        {/* Center Brand Logo */}
         <div className="justify-self-center">
           <Link
             href="/"
             aria-label="WildBeaver Home"
-            className="inline-flex items-center justify-center bg-[#FFFFFF] px-4 sm:px-6 py-1 sm:py-1.5 rounded-[3px] shadow-[0_4px_18px_rgba(33,26,22,0.08)] hover:shadow-[0_6px_22px_rgba(33,26,22,0.12)] transition-shadow"
+            className="inline-flex items-center justify-center py-1 transition-opacity hover:opacity-90"
           >
-            <WildBeaverMark variant="dark" layout="stacked" />
+            <Image
+              src="/images/wildbeaver-logo-primary-light.png"
+              alt="WILDBEAVER — Built Wild Live Free"
+              width={540}
+              height={323}
+              priority
+              className="h-[54px] sm:h-[60px] w-auto object-contain"
+            />
           </Link>
         </div>
 
@@ -62,19 +69,19 @@ export function Header() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="text-[11px] tracking-[0.13em] uppercase text-[#211A16] hover:text-[#A98B5E] transition-colors font-medium"
+                className="text-[11px] tracking-[0.13em] uppercase text-white/90 hover:text-[#DFC28F] transition-colors font-medium"
               >
                 {item.label}
               </Link>
             ))}
           </nav>
 
-          <div className="flex items-center gap-3 sm:gap-5 text-[#211A16]">
+          <div className="flex items-center gap-3 sm:gap-5 text-white/90">
             <button
               type="button"
               onClick={openSearch}
               aria-label="Search products"
-              className="hover:text-[#A98B5E] transition-colors cursor-pointer"
+              className="hover:text-[#DFC28F] transition-colors cursor-pointer"
             >
               <Search className="w-[17px] h-[17px] stroke-[1.5]" />
             </button>
@@ -82,7 +89,7 @@ export function Header() {
             <Link
               href="/account"
               aria-label="Customer Account"
-              className="hover:text-[#A98B5E] transition-colors"
+              className="hover:text-[#DFC28F] transition-colors"
             >
               <User className="w-[17px] h-[17px] stroke-[1.5]" />
             </Link>
@@ -91,11 +98,11 @@ export function Header() {
               type="button"
               onClick={openCart}
               aria-label="Shopping Bag"
-              className="relative hover:text-[#A98B5E] transition-colors cursor-pointer"
+              className="relative hover:text-[#DFC28F] transition-colors cursor-pointer"
             >
               <ShoppingBag className="w-[17px] h-[17px] stroke-[1.5]" />
               {cartCount > 0 && (
-                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#211A16] text-[#F8F5F0] text-[9px] font-medium flex items-center justify-center leading-none">
+                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#F8F5F0] text-[#000000] text-[9px] font-semibold flex items-center justify-center leading-none">
                   {cartCount}
                 </span>
               )}
@@ -108,17 +115,23 @@ export function Header() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="absolute inset-0 bg-[#211A16]/50 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-black/60 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-[300px] max-w-[85vw] h-full bg-[#F8F5F0] shadow-2xl flex flex-col p-6">
-            <div className="flex items-center justify-between pb-5 border-b border-[#E5DDD3]">
-              <WildBeaverMark variant="dark" />
+          <div className="relative w-[300px] max-w-[85vw] h-full bg-[#0A0908] text-white shadow-2xl flex flex-col p-6 border-r border-white/10">
+            <div className="flex items-center justify-between pb-5 border-b border-white/10">
+              <Image
+                src="/images/wildbeaver-logo-primary-light.png"
+                alt="WILDBEAVER — Built Wild Live Free"
+                width={540}
+                height={323}
+                className="h-[44px] w-auto object-contain"
+              />
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
                 aria-label="Close menu"
-                className="p-1 text-[#211A16]"
+                className="p-1 text-white/80 hover:text-white"
               >
                 <X className="w-5 h-5 stroke-[1.5]" />
               </button>
@@ -130,14 +143,14 @@ export function Header() {
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileMenuOpen(false)}
-                    className="text-[12px] tracking-[0.14em] uppercase text-[#211A16] hover:text-[#A98B5E] font-medium"
+                    className="text-[12px] tracking-[0.14em] uppercase text-white/90 hover:text-[#DFC28F] font-medium"
                   >
                     {item.label}
                   </Link>
                 )
               )}
             </nav>
-            <div className="mt-auto pt-5 border-t border-[#E5DDD3] text-[11px] text-[#6B5F56]">
+            <div className="mt-auto pt-5 border-t border-white/10 text-[11px] text-white/55">
               <p className="uppercase tracking-[0.1em]">{SITE_CONFIG.tagline}</p>
               <p className="mt-1">{SITE_CONFIG.email}</p>
             </div>

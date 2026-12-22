@@ -170,10 +170,14 @@ export function WhatsAppPromoPanel({
   };
 
   const normalizeImportedPhone = (raw: unknown): string | null => {
-    const str = String(raw ?? "").trim();
+    const str =
+      typeof raw === "number" && Number.isFinite(raw)
+        ? Math.trunc(raw).toString()
+        : String(raw ?? "").trim();
     if (!str) return null;
     const digits = str.replace(/\D/g, "");
     if (digits.length === 10) return `+91${digits}`;
+    if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
     if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;
     if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
     return null;
@@ -233,10 +237,15 @@ export function WhatsAppPromoPanel({
           }
         }
 
-        // Fallback if headers weren't standard: col 0 = name, col 1 = phone
-        if (!phoneVal && entries.length >= 2) {
-          nameVal = nameVal || String(entries[0][1] ?? "").trim();
-          phoneVal = entries[1][1];
+        // Fallback if headers weren't standard: scan cells for a valid phone number
+        if (!phoneVal) {
+          for (const [, v] of entries) {
+            if (normalizeImportedPhone(v)) {
+              phoneVal = v;
+            } else if (!nameVal && String(v ?? "").trim()) {
+              nameVal = String(v ?? "").trim();
+            }
+          }
         }
 
         const normalized = normalizeImportedPhone(phoneVal);
@@ -844,6 +853,13 @@ export function WhatsAppPromoPanel({
                 </button>
               </div>
             </div>
+
+            {error && (
+              <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
             {/* Broadcast Button */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">

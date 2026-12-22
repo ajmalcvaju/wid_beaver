@@ -3,12 +3,14 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   orderBy,
   query,
   setDoc,
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./client";
 import { uploadMediaAsset } from "./storage";
+import { compressImageFile } from "@/lib/media/compress";
 
 export type PromoAudience =
   | "all"
@@ -90,6 +92,25 @@ function saveLocalContactLists(lists: ImportedContactList[]) {
 }
 
 export async function fetchImportedContactLists(): Promise<ImportedContactList[]> {
+  try {
+    const token = await auth?.currentUser?.getIdToken();
+    if (token) {
+      const res = await fetch("/api/whatsapp/contacts", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { lists?: ImportedContactList[] };
+        if (Array.isArray(json.lists)) {
+          saveLocalContactLists(json.lists);
+          return json.lists;
+        }
+      }
+    }
+  } catch {
+    // fall through to Firestore client / localStorage fallback
+  }
+
   if (isFirebaseConfigured && db) {
     try {
       const q = query(
@@ -112,17 +133,64 @@ export async function saveImportedContactList(
   list: ImportedContactList
 ): Promise<void> {
   const clean = JSON.parse(JSON.stringify(list)) as ImportedContactList;
-  if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, "whatsapp_contact_lists", clean.id), clean);
+  let savedRemotely = false;
+
+  try {
+    const token = await auth?.currentUser?.getIdToken();
+    if (token) {
+      const res = await fetch("/api/whatsapp/contacts", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(clean),
+      });
+      if (res.ok) {
+        savedRemotely = true;
+      }
+    }
+  } catch {
+    // fall through to client Firestore fallback
   }
+
+  if (!savedRemotely && isFirebaseConfigured && db) {
+    try {
+      await setDoc(doc(db, "whatsapp_contact_lists", clean.id), clean);
+    } catch {
+      // Keep local persistence so admin isn't blocked even if Firestore rules aren't deployed yet
+    }
+  }
+
   const existing = loadLocalContactLists();
   const next = [clean, ...existing.filter((item) => item.id !== clean.id)];
   saveLocalContactLists(next);
 }
 
 export async function deleteImportedContactList(id: string): Promise<void> {
-  if (isFirebaseConfigured && db) {
-    await deleteDoc(doc(db, "whatsapp_contact_lists", id));
+  let deletedRemotely = false;
+  try {
+    const token = await auth?.currentUser?.getIdToken();
+    if (token) {
+      const res = await fetch(
+        `/api/whatsapp/contacts?id=${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      if (res.ok) deletedRemotely = true;
+    }
+  } catch {
+    // fall through
+  }
+
+  if (!deletedRemotely && isFirebaseConfigured && db) {
+    try {
+      await deleteDoc(doc(db, "whatsapp_contact_lists", id));
+    } catch {
+      // ignore if rules not deployed
+    }
   }
   const existing = loadLocalContactLists();
   saveLocalContactLists(existing.filter((item) => item.id !== id));
@@ -162,6 +230,14 @@ export async function uploadPromoImage(file: File): Promise<string> {
     throw new Error("WhatsApp promo images must be 5 MB or smaller.");
   }
 
+  // Compress to visually-lossless JPEG (max 1280px) for fast upload & guaranteed Meta WhatsApp compatibility
+  const compressedFile = await compressImageFile(file, {
+    maxWidth: 1280,
+    maxHeight: 1280,
+    quality: 0.88,
+    outputType: "image/jpeg",
+  });
+
   // Try signed Cloudinary upload via free Vercel API Route first
   if (isFirebaseConfigured && auth?.currentUser) {
     try {
@@ -180,13 +256,17 @@ export async function uploadPromoImage(file: File): Promise<string> {
           apiKey: string;
           timestamp: number;
           folder: string;
+          transformation?: string;
           signature: string;
         };
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("file", compressedFile);
         formData.append("api_key", data.apiKey);
         formData.append("timestamp", String(data.timestamp));
         formData.append("folder", data.folder);
+        if (data.transformation) {
+          formData.append("transformation", data.transformation);
+        }
         formData.append("signature", data.signature);
 
         const res = await fetch(
@@ -206,12 +286,13 @@ export async function uploadPromoImage(file: File): Promise<string> {
   return uploadMediaAsset(file, "banners");
 }
 
-export async function fetchWhatsAppCampaigns(): Promise<WhatsAppCampaignRecord[]> {
+export async function fetchWhatsAppCampaigns(maxItems = 30): Promise<WhatsAppCampaignRecord[]> {
   if (isFirebaseConfigured && db) {
     try {
       const q = query(
         collection(db, "whatsapp_campaigns"),
-        orderBy("createdAt", "desc")
+        orderBy("createdAt", "desc"),
+        limit(maxItems)
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({

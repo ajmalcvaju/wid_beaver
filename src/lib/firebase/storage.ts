@@ -1,15 +1,27 @@
 import { auth, isFirebaseConfigured } from "./client";
+import { compressImageFile } from "@/lib/media/compress";
 
 /**
  * Uploads product images, promotional banners, or hero videos directly to Cloudinary
  * using our signed Vercel API Route (`/api/cloudinary/sign`).
- * Zero Firebase Storage / Blaze plan required!
+ * - Images are compressed client-side (WebP, visually lossless) before upload.
+ * - Videos are compressed server-side by Cloudinary (`q_auto:good`, max 1080p).
  */
 export async function uploadMediaAsset(
   file: File,
   folder: "products" | "banners" | "videos"
 ): Promise<string> {
   const isVideo = folder === "videos" || file.type.startsWith("video/");
+
+  // Compress images client-side before uploading (faster upload + smaller storage, zero visible quality loss)
+  const fileToUpload = isVideo
+    ? file
+    : await compressImageFile(file, {
+        maxWidth: folder === "banners" ? 1920 : 1600,
+        maxHeight: folder === "banners" ? 1920 : 1600,
+        quality: 0.86,
+        outputType: "image/webp",
+      });
 
   if (isFirebaseConfigured && auth?.currentUser) {
     const idToken = await auth.currentUser.getIdToken();
@@ -35,15 +47,19 @@ export async function uploadMediaAsset(
       apiKey: string;
       timestamp: number;
       folder: string;
+      transformation?: string;
       signature: string;
       resourceType: "image" | "video";
     };
 
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("file", fileToUpload);
     formData.append("api_key", signed.apiKey);
     formData.append("timestamp", String(signed.timestamp));
     formData.append("folder", signed.folder);
+    if (signed.transformation) {
+      formData.append("transformation", signed.transformation);
+    }
     formData.append("signature", signed.signature);
 
     const uploadRes = await fetch(
@@ -62,5 +78,5 @@ export async function uploadMediaAsset(
     return uploaded.secure_url;
   }
 
-  return URL.createObjectURL(file);
+  return URL.createObjectURL(fileToUpload);
 }

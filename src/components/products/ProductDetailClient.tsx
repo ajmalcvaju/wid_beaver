@@ -63,6 +63,27 @@ export function ProductDetailClient({
   const [selectedColor, setSelectedColor] = useState<string>(
     product.colors[0]?.name || product.variants[0]?.color || ""
   );
+
+  // Resolve gallery images for the currently selected colour (falls back to product.images)
+  const activeImages = (() => {
+    const map = product.colorImages;
+    if (map && selectedColor) {
+      const exact = map[selectedColor];
+      if (Array.isArray(exact) && exact.length > 0) return exact;
+      const ciMatch = Object.entries(map).find(
+        ([k]) => k.toLowerCase() === selectedColor.toLowerCase()
+      )?.[1];
+      if (Array.isArray(ciMatch) && ciMatch.length > 0) return ciMatch;
+    }
+    return product.images && product.images.length > 0
+      ? product.images
+      : ["/images/products/untamed-black.jpg"];
+  })();
+
+  const handleSelectColor = (colorName: string) => {
+    setSelectedColor(colorName);
+    setSelectedImage(0);
+  };
   const [selectedSize, setSelectedSize] = useState<TeeSize>(
     product.sizes.includes("L") ? "L" : product.sizes[0] || "L"
   );
@@ -210,8 +231,8 @@ export function ProductDetailClient({
               className="relative aspect-[4/5] w-full rounded-[10px] overflow-hidden bg-[#E2D9CE] border border-[#D8CFC4] cursor-zoom-in group"
             >
               <Image
-                src={product.images[selectedImage] || product.images[0]}
-                alt={`${product.name} — view ${selectedImage + 1}`}
+                src={activeImages[selectedImage] || activeImages[0]}
+                alt={`${product.name}${selectedColor ? ` (${selectedColor})` : ""} — view ${selectedImage + 1}`}
                 fill
                 priority
                 sizes="(max-width: 1024px) 100vw, 50vw"
@@ -222,9 +243,9 @@ export function ProductDetailClient({
               </span>
             </div>
 
-            {product.images.length > 1 && (
+            {activeImages.length > 1 && (
               <div className="grid grid-cols-4 gap-3">
-                {product.images.map((img, idx) => (
+                {activeImages.map((img, idx) => (
                   <button
                     key={img + idx}
                     type="button"
@@ -489,7 +510,7 @@ export function ProductDetailClient({
                       type="button"
                       title={c.name}
                       aria-label={`Select colour ${c.name}`}
-                      onClick={() => setSelectedColor(c.name)}
+                      onClick={() => handleSelectColor(c.name)}
                       className={`w-7 h-7 rounded-full p-0.5 inline-flex items-center justify-center transition-all cursor-pointer ${
                         isSelected
                           ? "border-2 border-[#211A16] scale-105"
@@ -512,7 +533,7 @@ export function ProductDetailClient({
                 {/* Left Product Thumbnail */}
                 <div className="relative w-[68px] h-[92px] sm:w-[78px] sm:h-[104px] rounded-[6px] overflow-hidden border border-[#D8CFC4] bg-[#E2D9CE] shrink-0">
                   <Image
-                    src={product.images[selectedImage] || product.images[0]}
+                    src={activeImages[selectedImage] || activeImages[0]}
                     alt={product.name}
                     fill
                     sizes="80px"
@@ -757,7 +778,7 @@ export function ProductDetailClient({
           </button>
           <div className="relative w-full max-w-[720px] aspect-[4/5]">
             <Image
-              src={product.images[selectedImage] || product.images[0]}
+              src={activeImages[selectedImage] || activeImages[0]}
               alt={product.name}
               fill
               sizes="90vw"

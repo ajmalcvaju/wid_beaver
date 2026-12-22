@@ -155,6 +155,20 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /whatsapp_contact_lists/{listId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /whatsapp_wallet_transactions/{txId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /whatsapp_billing_events/{eventId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /abandoned_carts/{cartId} {
       allow read: if isAdmin() || (isSignedIn() && cartId == request.auth.uid);
       allow write: if isSignedIn() && cartId == request.auth.uid;

@@ -28,6 +28,8 @@ export interface Product {
   price: number;
   compareAtPrice?: number;
   images: string[];
+  /** Optional per-colour gallery images keyed by colour name (e.g. { "Jet Black": [url1, url2] }) */
+  colorImages?: Record<string, string[]>;
   sizes: TeeSize[];
   colors: { name: string; hex: string }[];
   variants: ProductVariant[];

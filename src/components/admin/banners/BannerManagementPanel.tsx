@@ -423,12 +423,32 @@ export function BannerManagementPanel({
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-3 min-w-[220px]">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={banner.desktopImage}
-                            alt={banner.altText || banner.bannerName}
-                            className="w-16 h-10 rounded-md object-cover bg-neutral-200 border border-neutral-200 shrink-0"
-                          />
+                          {(() => {
+                            const firstSlide = banner.mediaSlides?.[0];
+                            const thumbUrl = firstSlide?.desktopUrl || banner.desktopImage;
+                            const isVideoThumb =
+                              (firstSlide ? firstSlide.mediaType === "video" : banner.mediaType === "video") ||
+                              /\.(mp4|webm|mov)(\?|$)/i.test(thumbUrl || "");
+                            if (isVideoThumb && thumbUrl) {
+                              return (
+                                <video
+                                  src={thumbUrl}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-16 h-10 rounded-md object-cover bg-[#181310] border border-neutral-200 shrink-0"
+                                />
+                              );
+                            }
+                            return (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={thumbUrl}
+                                alt={banner.altText || banner.bannerName}
+                                className="w-16 h-10 rounded-md object-cover bg-neutral-200 border border-neutral-200 shrink-0"
+                              />
+                            );
+                          })()}
                           <div className="min-w-0">
                             <p className="font-semibold text-neutral-900 truncate">
                               {banner.bannerName}

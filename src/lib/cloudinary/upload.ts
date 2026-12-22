@@ -1,5 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { auth, functions, isFirebaseConfigured } from "@/lib/firebase/client";
+import { compressImageFile } from "@/lib/media/compress";
 import {
   readVideoDuration,
   validateReviewImageFile,
@@ -17,6 +18,7 @@ interface SignedUploadResponse {
   timestamp: number;
   signature: string;
   folder: string;
+  transformation?: string;
   resourceType: "image" | "video";
 }
 
@@ -103,6 +105,13 @@ export async function uploadReviewImage(
   const err = validateReviewImageFile(file, settings);
   if (err) throw new Error(err);
 
+  const compressedFile = await compressImageFile(file, {
+    maxWidth: 1280,
+    maxHeight: 1280,
+    quality: 0.85,
+    outputType: "image/webp",
+  });
+
   if (isFirebaseConfigured && auth?.currentUser) {
     const idToken = await auth.currentUser.getIdToken();
     const signRes = await fetch("/api/cloudinary/sign", {
@@ -120,11 +129,14 @@ export async function uploadReviewImage(
     const signed = (await signRes.json()) as SignedUploadResponse;
 
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("file", compressedFile);
     formData.append("api_key", signed.apiKey);
     formData.append("timestamp", String(signed.timestamp));
     formData.append("signature", signed.signature);
     formData.append("folder", signed.folder);
+    if (signed.transformation) {
+      formData.append("transformation", signed.transformation);
+    }
 
     const res = await uploadWithXhr(
       `https://api.cloudinary.com/v1_1/${signed.cloudName}/image/upload`,
@@ -190,6 +202,9 @@ export async function uploadReviewVideo(
     formData.append("timestamp", String(signed.timestamp));
     formData.append("signature", signed.signature);
     formData.append("folder", signed.folder);
+    if (signed.transformation) {
+      formData.append("transformation", signed.transformation);
+    }
 
     const res = await uploadWithXhr(
       `https://api.cloudinary.com/v1_1/${signed.cloudName}/video/upload`,

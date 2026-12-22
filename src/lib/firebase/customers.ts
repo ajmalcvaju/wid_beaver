@@ -2,9 +2,13 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   orderBy,
   query,
   setDoc,
+  startAfter,
+  type DocumentSnapshot,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { auth, db, functions, isFirebaseConfigured } from "./client";
@@ -59,38 +63,100 @@ export async function appendLocalAuditLog(
   writeLocal(LOCAL_AUDIT_KEY, [full, ...current]);
 }
 
-export async function fetchAdminAuditLogs(): Promise<AdminAuditLog[]> {
-  if (isFirebaseConfigured && db) {
-    try {
-      const snap = await getDocs(
-        query(collection(db, "admin_audit_logs"), orderBy("timestamp", "desc"))
-      );
-      return snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<AdminAuditLog, "id">),
-      }));
-    } catch {
-      // fallback
-    }
-  }
-  return readLocal<AdminAuditLog[]>(LOCAL_AUDIT_KEY, []);
+export interface PaginatedSlice<T> {
+  items: T[];
+  lastDoc: QueryDocumentSnapshot | DocumentSnapshot | null;
+  hasMore: boolean;
 }
 
-export async function fetchAllCustomers(): Promise<UserProfile[]> {
+export async function fetchAuditLogsPage(
+  pageSize = 30,
+  cursor: QueryDocumentSnapshot | DocumentSnapshot | null = null
+): Promise<PaginatedSlice<AdminAuditLog>> {
   if (isFirebaseConfigured && db) {
     try {
-      const snap = await getDocs(collection(db, "users"));
-      return snap.docs
-        .map((d) => ({ uid: d.id, ...(d.data() as Omit<UserProfile, "uid">) }))
-        .filter((u) => u.role !== "admin")
-        .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+      const constraints = [
+        orderBy("timestamp", "desc"),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(pageSize + 1),
+      ];
+      const snap = await getDocs(query(collection(db, "admin_audit_logs"), ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      return {
+        items: pageDocs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AdminAuditLog, "id">),
+        })),
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore,
+      };
     } catch {
       // fallback
     }
   }
-  return readLocal<UserProfile[]>(LOCAL_CUSTOMERS_KEY, []).sort((a, b) =>
-    (b.createdAt || "").localeCompare(a.createdAt || "")
-  );
+  return {
+    items: readLocal<AdminAuditLog[]>(LOCAL_AUDIT_KEY, []).slice(0, pageSize),
+    lastDoc: null,
+    hasMore: false,
+  };
+}
+
+export async function fetchAdminAuditLogs(maxItems = 50): Promise<AdminAuditLog[]> {
+  const res = await fetchAuditLogsPage(maxItems, null);
+  return res.items;
+}
+
+export async function fetchCustomersPage(
+  pageSize = 30,
+  cursor: QueryDocumentSnapshot | DocumentSnapshot | null = null
+): Promise<PaginatedSlice<UserProfile>> {
+  if (isFirebaseConfigured && db) {
+    try {
+      const constraints = [
+        orderBy("createdAt", "desc"),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(pageSize + 1),
+      ];
+      const snap = await getDocs(query(collection(db, "users"), ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      return {
+        items: pageDocs
+          .map((d) => ({ uid: d.id, ...(d.data() as Omit<UserProfile, "uid">) }))
+          .filter((u) => u.role !== "admin"),
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore,
+      };
+    } catch {
+      // Fallback if some legacy user docs lack createdAt index
+      try {
+        const snap = await getDocs(query(collection(db, "users"), limit(pageSize)));
+        return {
+          items: snap.docs
+            .map((d) => ({ uid: d.id, ...(d.data() as Omit<UserProfile, "uid">) }))
+            .filter((u) => u.role !== "admin")
+            .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")),
+          lastDoc: null,
+          hasMore: false,
+        };
+      } catch {
+        // fallback to local
+      }
+    }
+  }
+  return {
+    items: readLocal<UserProfile[]>(LOCAL_CUSTOMERS_KEY, [])
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+      .slice(0, pageSize),
+    lastDoc: null,
+    hasMore: false,
+  };
+}
+
+export async function fetchAllCustomers(maxItems = 100): Promise<UserProfile[]> {
+  const res = await fetchCustomersPage(maxItems, null);
+  return res.items;
 }
 
 export async function updateCustomerProfile(

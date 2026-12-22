@@ -61,6 +61,58 @@ html[data-wb-intro="skip"] .wb-intro-splash {
   }
 }
 
+@keyframes wbEmblemReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+    filter: blur(8px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes wbAuraPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+}
+
+@keyframes wbLineGrow {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes wbLogoSweep {
+  0% {
+    background-position: -140% 0;
+  }
+  100% {
+    background-position: 240% 0;
+  }
+}
+
 @keyframes wbShimmer {
   0% {
     transform: translateX(-120%);
@@ -94,6 +146,35 @@ html[data-wb-intro="skip"] .wb-intro-splash {
   animation: wbLogoReveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.wb-anim-emblem {
+  opacity: 0;
+  animation: wbEmblemReveal 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+}
+
+.wb-anim-aura {
+  opacity: 0;
+  animation: wbAuraPulse 2.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wb-anim-line-grow {
+  transform-origin: center;
+  animation: wbLineGrow 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.wb-logo-gold-sweep {
+  background-image: linear-gradient(
+    112deg,
+    transparent 34%,
+    rgba(229, 207, 166, 0.95) 49%,
+    rgba(255, 250, 240, 1) 52%,
+    rgba(196, 164, 110, 0.85) 56%,
+    transparent 68%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: wbLogoSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) 0.72s 1 both;
+}
+
 .wb-anim-fade-up {
   opacity: 0;
   animation: wbFadeUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
@@ -109,7 +190,7 @@ html[data-wb-intro="skip"] .wb-intro-splash {
 }
 
 .wb-anim-progress {
-  animation: wbProgress 1.95s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  animation: wbProgress 2.15s cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
 .wb-anim-frame {
@@ -123,4 +204,33 @@ html[data-wb-intro="skip"] .wb-intro-splash {
   -webkit-box-shadow: 0 0 0 1000px #211A16 inset !important;
   -webkit-text-fill-color: #F8F5F0 !important;
   caret-color: #F8F5F0;
+}
+
+/* Custom luxury form validation highlight & toast animation */
+@keyframes wbFieldShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+}
+
+@keyframes wbToastIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.wb-field-invalid {
+  border-color: #C84B31 !important;
+  box-shadow: 0 0 0 3px rgba(200, 75, 49, 0.16) !important;
+  animation: wbFieldShake 0.36s ease-in-out;
+}
+
+.wb-anim-toast-in {
+  animation: wbToastIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

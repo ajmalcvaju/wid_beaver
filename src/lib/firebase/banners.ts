@@ -41,6 +41,10 @@ function writeLocalBanners(banners: Banner[]): void {
   }
 }
 
+export function getCachedBanners(): Banner[] {
+  return readLocalBanners();
+}
+
 /** Real-time subscription to all banners (Firestore onSnapshot + localStorage sync) */
 export function subscribeBanners(
   onUpdate: (banners: Banner[]) => void
@@ -52,6 +56,14 @@ export function subscribeBanners(
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<Banner, "id">) }))
           .sort((a, b) => a.displayOrder - b.displayOrder);
+        // Write-through cache so next page load renders banners immediately with 0ms flash
+        try {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem(LOCAL_BANNERS_KEY, JSON.stringify(list));
+          }
+        } catch {
+          // ignore storage quota
+        }
         onUpdate(list);
       },
       () => {

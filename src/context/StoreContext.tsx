@@ -22,6 +22,9 @@ import {
   fetchUserCart,
   fetchUserProfile,
   fetchUserWishlist,
+  getCachedCoupons,
+  getCachedProducts,
+  getCachedStoreSettings,
   saveUserProfile,
   subscribeProducts,
   subscribeStoreSettings,
@@ -33,7 +36,7 @@ import {
   SEED_COUPONS,
   SEED_PRODUCTS,
 } from "@/data/seed";
-import { subscribeBanners } from "@/lib/firebase/banners";
+import { getCachedBanners, subscribeBanners } from "@/lib/firebase/banners";
 import type { Banner } from "@/types/banner";
 import type {
   CartItem,
@@ -118,8 +121,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCoupons(list);
   }, []);
 
-  // Live real-time Firestore subscriptions for products, banners, settings & coupons
+  // Instant local cache hydration + live Firestore subscriptions (stale-while-revalidate)
   useEffect(() => {
+    const cachedProducts = getCachedProducts();
+    if (cachedProducts.length > 0) setProducts(cachedProducts);
+    const cachedBanners = getCachedBanners();
+    if (cachedBanners.length > 0) setBanners(cachedBanners);
+    setSettings(getCachedStoreSettings());
+    const cachedCoupons = getCachedCoupons();
+    if (cachedCoupons.length > 0) setCoupons(cachedCoupons);
+
     const unsubProducts = subscribeProducts((liveProducts) => {
       if (liveProducts.length > 0) setProducts(liveProducts);
     });
@@ -151,7 +162,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
-  // Persist cart to localStorage + Firestore (if signed in)
+  // Persist cart to localStorage immediately + debounced Firestore sync (if signed in)
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -159,12 +170,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    if (user && isFirebaseConfigured) {
+    if (!user || !isFirebaseConfigured) return;
+    const timer = setTimeout(() => {
       syncUserCart(user.uid, cart).catch(() => {});
-    }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [cart, hydrated, user]);
 
-  // Persist wishlist to localStorage + Firestore (if signed in)
+  // Persist wishlist to localStorage immediately + debounced Firestore sync (if signed in)
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -172,17 +185,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-    if (user && isFirebaseConfigured) {
+    if (!user || !isFirebaseConfigured) return;
+    const timer = setTimeout(() => {
       syncUserWishlist(user.uid, wishlist).catch(() => {});
-    }
+    }, 400);
+    return () => clearTimeout(timer);
   }, [wishlist, hydrated, user]);
 
-  // Auth listener (Firebase Auth or local preview session)
+  // Auth listener (parallel profile + cart + wishlist fetch to eliminate waterfall)
   useEffect(() => {
     if (isFirebaseConfigured && auth) {
       const unsub = onAuthStateChanged(auth, async (fbUser) => {
         if (fbUser) {
-          const existingProfile = await fetchUserProfile(fbUser.uid);
+          const [existingProfile, cloudCart, cloudWishlist] = await Promise.all([
+            fetchUserProfile(fbUser.uid),
+            fetchUserCart(fbUser.uid),
+            fetchUserWishlist(fbUser.uid),
+          ]);
           const role =
             existingProfile?.role === "admin" || isAdminEmail(fbUser.email)
               ? "admin"
@@ -206,11 +225,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           };
           setUser(profile);
 
-          // Pull cloud cart & wishlist if present
-          const [cloudCart, cloudWishlist] = await Promise.all([
-            fetchUserCart(fbUser.uid),
-            fetchUserWishlist(fbUser.uid),
-          ]);
           if (cloudCart && cloudCart.length > 0) setCart(cloudCart);
           if (cloudWishlist && cloudWishlist.length > 0) setWishlist(cloudWishlist);
         } else {
@@ -249,6 +263,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               : i
           );
         }
+        const colorSpecificImg =
+          product.colorImages?.[variant.color]?.[0] ||
+          Object.entries(product.colorImages || {}).find(
+            ([k]) => k.toLowerCase() === (variant.color || "").toLowerCase()
+          )?.[1]?.[0];
+
         return [
           ...prev,
           {
@@ -256,7 +276,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             slug: product.slug,
             name: product.name,
             subtitle: product.subtitle,
-            image: product.images[0],
+            image: colorSpecificImg || product.images[0],
             variantId: variant.id,
             size: variant.size,
             color: variant.color,

@@ -3,10 +3,14 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   orderBy,
   query,
   setDoc,
+  startAfter,
   where,
+  type DocumentSnapshot,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "./client";
 import { appendLocalAuditLog } from "./customers";
@@ -56,25 +60,53 @@ export async function createPaymentRecord(
   return payment;
 }
 
-export async function fetchAllPayments(): Promise<PaymentRecord[]> {
+export interface PaginatedPayments {
+  items: PaymentRecord[];
+  lastDoc: QueryDocumentSnapshot | DocumentSnapshot | null;
+  hasMore: boolean;
+}
+
+export async function fetchPaymentsPage(
+  pageSize = 25,
+  cursor: QueryDocumentSnapshot | DocumentSnapshot | null = null
+): Promise<PaginatedPayments> {
   if (isFirebaseConfigured && db) {
     try {
-      const snap = await getDocs(
-        query(collection(db, "payments"), orderBy("createdAt", "desc"))
-      );
-      return snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<PaymentRecord, "id">),
-      }));
+      const constraints = [
+        orderBy("createdAt", "desc"),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(pageSize + 1),
+      ];
+      const snap = await getDocs(query(collection(db, "payments"), ...constraints));
+      const hasMore = snap.docs.length > pageSize;
+      const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
+      return {
+        items: pageDocs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<PaymentRecord, "id">),
+        })),
+        lastDoc: pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null,
+        hasMore,
+      };
     } catch {
       // fallback
     }
   }
-  return readLocal<PaymentRecord[]>(LOCAL_PAYMENTS_KEY, []);
+  return {
+    items: readLocal<PaymentRecord[]>(LOCAL_PAYMENTS_KEY, []).slice(0, pageSize),
+    lastDoc: null,
+    hasMore: false,
+  };
+}
+
+export async function fetchAllPayments(maxItems = 100): Promise<PaymentRecord[]> {
+  const res = await fetchPaymentsPage(maxItems, null);
+  return res.items;
 }
 
 export async function fetchCustomerPayments(
-  customerId: string
+  customerId: string,
+  maxItems = 50
 ): Promise<PaymentRecord[]> {
   if (isFirebaseConfigured && db) {
     try {
@@ -82,7 +114,8 @@ export async function fetchCustomerPayments(
         query(
           collection(db, "payments"),
           where("customerId", "==", customerId),
-          orderBy("createdAt", "desc")
+          orderBy("createdAt", "desc"),
+          limit(maxItems)
         )
       );
       return snap.docs.map((d) => ({

@@ -3,6 +3,7 @@ import { Playfair_Display, Inter } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/context/StoreContext";
 import { StorefrontShell } from "@/components/layout/StorefrontShell";
+import { GlobalFormValidation } from "@/components/layout/GlobalFormValidation";
 import {
   buildMetadata,
   getOrganizationJsonLd,
@@ -41,7 +42,7 @@ export default function RootLayout({
       className={`${playfair.variable} ${inter.variable}`}
     >
       <head>
-        <link rel="preload" as="image" href="/images/wildbeaver-logo.png" />
+        <link rel="preload" as="image" href="/images/wildbeaver-logo-primary-light.png" />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{if(sessionStorage.getItem('wb_intro_seen_v1')||location.pathname.indexOf('/admin')===0){document.documentElement.dataset.wbIntro='skip';}}catch(e){}`,
@@ -70,6 +71,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(webJsonLd) }}
         />
         <StoreProvider>
+          <GlobalFormValidation />
           <StorefrontShell>{children}</StorefrontShell>
         </StoreProvider>
       </body>
