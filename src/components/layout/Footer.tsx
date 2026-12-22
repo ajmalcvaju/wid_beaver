@@ -30,7 +30,7 @@ export function Footer() {
           {/* Column 1: Brand Info & Inline Navigation */}
           <div className="lg:col-span-3 space-y-4">
             <Link href="/" className="inline-block">
-              <WildBeaverMark variant="light" showTrademark />
+              <WildBeaverMark variant="light" layout="stacked" showTrademark />
             </Link>
             <p className="text-[12.5px] leading-[1.7] text-[#B5ACA3] max-w-[270px]">
               {SITE_CONFIG.footer.blurb}
@@ -152,8 +152,8 @@ export function Footer() {
               </button>
             </form>
 
-            {/* SPOT US ON: Rounded Grid Box matching Espresso & Gold Theme */}
-            <div className="pt-6">
+            {/* SPOT US ON: Rounded Grid Box matching Espresso & Gold Theme (temporarily hidden) */}
+            <div className="hidden pt-6">
               <h3 className="font-serif text-[11px] tracking-[0.14em] uppercase text-[#F8F5F0] font-semibold">
                 SPOT US ON
               </h3>

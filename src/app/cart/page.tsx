@@ -25,7 +25,9 @@ export default function CartPage() {
       : couponObj.value
     : 0;
 
-  const total = Math.max(0, cartSubtotal - discount);
+  const discountedSubtotal = Math.max(0, cartSubtotal - discount);
+  const shippingCost = discountedSubtotal >= 1499 ? 0 : 50;
+  const total = discountedSubtotal + shippingCost;
 
   function handleApplyCoupon(e: React.FormEvent) {
     e.preventDefault();
@@ -178,6 +180,36 @@ export default function CartPage() {
                 </p>
               )}
 
+              {/* Free Shipping Eligibility Bar */}
+              <div className="rounded-lg bg-[#FFFFFF] border border-[#D8CFC4] px-3.5 py-2.5 space-y-1.5">
+                <p className="text-[11.5px] text-[#211A16]">
+                  {discountedSubtotal >= 1499 ? (
+                    <span className="text-emerald-700 font-semibold">
+                      ✓ Eligible for FREE Express Shipping across India!
+                    </span>
+                  ) : (
+                    <>
+                      Add{" "}
+                      <strong>{formatPrice(1499 - discountedSubtotal)}</strong>{" "}
+                      more to unlock <strong>FREE Express Shipping</strong>
+                    </>
+                  )}
+                </p>
+                <div className="w-full h-1.5 rounded-full bg-[#EAE3DA] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      discountedSubtotal >= 1499 ? "bg-emerald-600" : "bg-[#A98B5E]"
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((discountedSubtotal / 1499) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+
               <div className="space-y-2.5 pt-3 border-t border-[#D8CFC4] text-[13px]">
                 <div className="flex justify-between text-[#4A403A]">
                   <span>Subtotal</span>
@@ -191,7 +223,13 @@ export default function CartPage() {
                 )}
                 <div className="flex justify-between text-[#4A403A]">
                   <span>Shipping (India)</span>
-                  <span className="text-[#211A16] font-medium">FREE</span>
+                  <span
+                    className={`font-medium ${
+                      shippingCost === 0 ? "text-emerald-700" : "text-[#211A16]"
+                    }`}
+                  >
+                    {shippingCost === 0 ? "FREE" : formatPrice(shippingCost)}
+                  </span>
                 </div>
                 <div className="flex justify-between pt-3 border-t border-[#D8CFC4] font-serif text-[18px] text-[#211A16] font-semibold">
                   <span>Total</span>

@@ -178,6 +178,34 @@ export async function adminUpdateOrderStatusClient(params: {
       { merge: true }
     );
 
+    // Automatically restore inventory when admin marks order as cancelled, returned, or RTO delivered
+    if (
+      (params.status === "cancelled" ||
+        params.status === "returned" ||
+        params.status === "rto_delivered") &&
+      auth?.currentUser
+    ) {
+      try {
+        const token = await auth.currentUser.getIdToken();
+        await fetch("/api/orders/inventory-sync/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            orderId: params.orderId,
+            action: "restore",
+            reason:
+              params.remarks?.trim() ||
+              `Restocked automatically: order marked ${params.status.replace(/_/g, " ")}`,
+          }),
+        });
+      } catch {
+        // non-blocking
+      }
+    }
+
     if (params.sendWhatsApp !== false && auth?.currentUser) {
       try {
         const idToken = await auth.currentUser.getIdToken();

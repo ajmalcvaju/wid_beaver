@@ -116,9 +116,9 @@ export default function TermsPage() {
           </h2>
           <ul className="list-disc pl-5 space-y-1.5">
             <li>
-              <strong className="text-[#211A16]">7-Day Return &amp; Size Exchange Window:</strong>{" "}
+              <strong className="text-[#211A16]">3-Day Return &amp; Size Exchange Window:</strong>{" "}
               You may request a return or size exchange within{" "}
-              <strong className="text-[#211A16]">7 days of delivery</strong> from your{" "}
+              <strong className="text-[#211A16]">3 days of delivery</strong> from your{" "}
               <Link href="/account" className="text-[#211A16] underline hover:text-[#A98B5E]">
                 Account
               </Link>{" "}

@@ -16,7 +16,7 @@ import {
   type QueryDocumentSnapshot,
   type Unsubscribe,
 } from "firebase/firestore";
-import { db, isFirebaseConfigured } from "./client";
+import { auth, db, isFirebaseConfigured } from "./client";
 import {
   DEFAULT_STORE_SETTINGS,
   SEED_COUPONS,
@@ -365,7 +365,29 @@ export async function createOrder(order: Order): Promise<Order> {
   invalidateMem("orders:");
   const current = readLocal<Order[]>(LOCAL_ORDERS_KEY, []);
   writeLocal(LOCAL_ORDERS_KEY, [order, ...current]);
-  await decrementInventoryForItems(order.items);
+
+  // Server-side atomic stock deduction (works for all customers under strict Firestore rules)
+  if (isFirebaseConfigured && auth?.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      await fetch("/api/orders/inventory-sync/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          orderId: order.id,
+          action: "deduct",
+          reason: `Order ${order.orderNumber} placed (${order.paymentMethod.toUpperCase()})`,
+        }),
+      });
+    } catch {
+      await decrementInventoryForItems(order.items);
+    }
+  } else {
+    await decrementInventoryForItems(order.items);
+  }
   return order;
 }
 

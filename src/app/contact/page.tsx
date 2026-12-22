@@ -114,7 +114,7 @@ export default function ContactPage() {
             },
             {
               title: "Returns & Exchanges",
-              desc: "7-day hassle-free size exchanges",
+              desc: "3-day hassle-free size exchanges",
               href: "/faq#returns",
               icon: RotateCcw,
             },

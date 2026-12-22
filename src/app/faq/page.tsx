@@ -11,12 +11,12 @@ const FAQS = [
   {
     id: "shipping",
     q: "How long does shipping take across India?",
-    a: "We offer free shipping on all orders across India. Orders dispatch within 24–48 hours and typically arrive in 3–5 business days.",
+    a: "Orders of ₹1,499 and above qualify for FREE express shipping across India. Orders below ₹1,499 carry a flat ₹50 shipping charge. Orders dispatch within 24–48 hours and typically arrive in 3–5 business days.",
   },
   {
     id: "returns",
     q: "What is your return and size exchange policy?",
-    a: "We offer hassle-free 7-day size exchanges and returns on unworn tees with original woven tags and rigid packaging intact.",
+    a: "We offer hassle-free 3-day size exchanges and returns on unworn tees with original woven tags and rigid packaging intact.",
   },
   {
     id: "fabric",

@@ -15,9 +15,9 @@ export const SITE_CONFIG = {
   },
   currency: "INR",
   currencySymbol: "₹",
-  freeShippingThreshold: 0, // Free shipping on all orders in India
+  freeShippingThreshold: 1499, // Free shipping on orders ₹1,499 & above; ₹50 below ₹1,499
   announcement: {
-    text: "FREE SHIPPING ON ALL ORDERS IN INDIA",
+    text: "FREE SHIPPING ON ORDERS ₹1,499 & ABOVE",
     rightLinkLabel: "TRACK ORDER",
     rightLinkHref: "/track-order",
   },

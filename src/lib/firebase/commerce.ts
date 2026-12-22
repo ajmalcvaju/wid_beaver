@@ -83,11 +83,15 @@ export async function checkPinServiceabilityClient(
   const eta = new Date();
   eta.setDate(eta.getDate() + estimatedDays);
 
-  const freeThreshold = settings?.freeShippingThreshold ?? 0;
-  const flatRate = settings?.flatShippingRate ?? 0;
+  const isLegacyZero =
+    !settings?.freeShippingThreshold && !settings?.flatShippingRate;
+  const freeThreshold = isLegacyZero
+    ? 1499
+    : (settings?.freeShippingThreshold ?? 1499);
+  const flatRate = isLegacyZero ? 50 : (settings?.flatShippingRate ?? 50);
   const codEnabled = settings?.codEnabled !== false;
   const codCharge = codEnabled ? (settings?.codCharge ?? 0) : 0;
-  const shippingCharge = freeThreshold <= 0 || subtotal >= freeThreshold ? 0 : flatRate;
+  const shippingCharge = subtotal >= freeThreshold ? 0 : flatRate;
 
   return {
     serviceable: true,
@@ -268,6 +272,27 @@ export async function requestOrderCancellationClient(
         },
         { merge: true }
       );
+
+      // Automatically restore inventory server-side on customer cancellation
+      if (auth?.currentUser) {
+        try {
+          const token = await auth.currentUser.getIdToken();
+          await fetch("/api/orders/inventory-sync/", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              orderId,
+              action: "restore",
+              reason: `Customer cancelled order: ${reason}`,
+            }),
+          });
+        } catch {
+          // non-blocking
+        }
+      }
     } catch {
       // fallback to local below
     }

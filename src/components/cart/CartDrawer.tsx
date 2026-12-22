@@ -153,9 +153,32 @@ export function CartDrawer() {
                 {formatPrice(cartSubtotal)}
               </span>
             </div>
-            <p className="text-[11px] text-[#6B5F56]">
-              Free shipping across India. Discounts calculated at checkout.
-            </p>
+            {/* Free Shipping Eligibility Progress Bar */}
+            <div className="rounded-lg bg-[#FFFFFF] border border-[#DFD6CB] px-3.5 py-2.5 space-y-1.5">
+              <p className="text-[11px] text-[#211A16]">
+                {cartSubtotal >= 1499 ? (
+                  <span className="text-emerald-700 font-semibold">
+                    ✓ Congrats! You&apos;ve unlocked FREE Express Shipping!
+                  </span>
+                ) : (
+                  <>
+                    Add <strong>{formatPrice(1499 - cartSubtotal)}</strong> more to
+                    unlock <strong>FREE Express Shipping</strong>{" "}
+                    <span className="text-[#6B5F56]">(₹50 below ₹1,499)</span>
+                  </>
+                )}
+              </p>
+              <div className="w-full h-1.5 rounded-full bg-[#EAE3DA] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    cartSubtotal >= 1499 ? "bg-emerald-600" : "bg-[#A98B5E]"
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.round((cartSubtotal / 1499) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 gap-2.5">
               <Link
                 href="/checkout"

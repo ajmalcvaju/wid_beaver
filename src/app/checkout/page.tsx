@@ -304,11 +304,18 @@ export default function CheckoutPage() {
       )
     : null;
   const discount = couponObj ? Math.min(cartSubtotal, couponObj.savings) : 0;
-  const effectiveFreeThreshold = settings.freeShippingThreshold ?? 0;
-  const effectiveFlatShipping = settings.flatShippingRate ?? 0;
+  const isLegacyZeroShipping =
+    !settings.freeShippingThreshold && !settings.flatShippingRate;
+  const effectiveFreeThreshold = isLegacyZeroShipping
+    ? 1499
+    : (settings.freeShippingThreshold ?? 1499);
+  const effectiveFlatShipping = isLegacyZeroShipping
+    ? 50
+    : (settings.flatShippingRate ?? 50);
+  const discountedSubtotal = Math.max(0, cartSubtotal - discount);
   const shippingCost = serviceability?.serviceable
     ? serviceability.shippingCharge
-    : effectiveFreeThreshold <= 0 || cartSubtotal - discount >= effectiveFreeThreshold
+    : discountedSubtotal >= effectiveFreeThreshold
       ? 0
       : effectiveFlatShipping;
   const codCharge =
@@ -1297,6 +1304,45 @@ export default function CheckoutPage() {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* Free Shipping Eligibility Indicator */}
+            <div className="rounded-lg bg-[#FFFFFF]/90 border border-[#D8CFC4] px-3.5 py-2.5 space-y-1.5">
+              <p className="text-[11px] text-[#211A16]">
+                {shippingCost === 0 ? (
+                  <span className="text-emerald-700 font-semibold">
+                    ✓ Eligible for FREE Express Shipping across India!
+                  </span>
+                ) : (
+                  <>
+                    Add{" "}
+                    <strong>
+                      {formatPrice(Math.max(0, effectiveFreeThreshold - discountedSubtotal))}
+                    </strong>{" "}
+                    more to unlock <strong>FREE Shipping</strong>{" "}
+                    <span className="text-[#6B5F56]">
+                      (currently {formatPrice(shippingCost)})
+                    </span>
+                  </>
+                )}
+              </p>
+              <div className="w-full h-1.5 rounded-full bg-[#EAE3DA] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    shippingCost === 0 ? "bg-emerald-600" : "bg-[#A98B5E]"
+                  }`}
+                  style={{
+                    width: `${
+                      effectiveFreeThreshold > 0
+                        ? Math.min(
+                            100,
+                            Math.round((discountedSubtotal / effectiveFreeThreshold) * 100)
+                          )
+                        : 100
+                    }%`,
+                  }}
+                />
+              </div>
             </div>
 
             <div className="space-y-2 pt-3 border-t border-[#D8CFC4] text-[13px]">

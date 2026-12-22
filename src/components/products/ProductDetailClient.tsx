@@ -50,7 +50,7 @@ export function ProductDetailClient({
   relatedProducts: initialRelated,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const { addToCart, products, coupons } = useStore();
+  const { addToCart, products, coupons, cartSubtotal } = useStore();
 
   const product =
     products.find((p) => p.id === initialProduct.id || p.slug === initialProduct.slug) ||
@@ -340,7 +340,14 @@ export function ProductDetailClient({
               </button>
             </div>
             <p className="mt-1 text-[11px] text-[#6B5F56]">
-              Inclusive of all taxes · Free shipping across India
+              Inclusive of all taxes ·{" "}
+              {product.price >= 1499 ? (
+                <span className="text-emerald-700 font-medium">
+                  Eligible for FREE express shipping
+                </span>
+              ) : (
+                <span>Free express shipping on orders ₹1,499+</span>
+              )}
             </p>
 
             <p className="mt-5 text-[14px] leading-[1.7] text-[#4A403A]">
@@ -490,7 +497,11 @@ export function ProductDetailClient({
 
               <div className="rounded-lg bg-[#EAE3DA]/60 border border-[#E2D9CE] px-3.5 py-2 flex items-center justify-center gap-2 text-[11.5px] text-[#4A403A]">
                 <Truck className="w-3.5 h-3.5 text-[#A98B5E] shrink-0" />
-                <span>Free Shipping Across India · UPI, Cards &amp; Cash on Delivery</span>
+                <span>
+                  {product.price >= 1499
+                    ? "Eligible for FREE Express Shipping · UPI, Cards & Cash on Delivery"
+                    : "Free Express Shipping on Orders ₹1,499+ · UPI, Cards & Cash on Delivery"}
+                </span>
               </div>
             </div>
 
@@ -657,12 +668,34 @@ export function ProductDetailClient({
             {/* Trust badges */}
             <div className="mt-7 pt-6 border-t border-[#E5DDD3] grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12px] text-[#6B5F56]">
               <div className="flex items-center gap-2.5">
-                <Truck className="w-4 h-4 text-[#A98B5E] shrink-0" />
-                <span>Free express shipping across India</span>
+                <Truck
+                  className={`w-4 h-4 shrink-0 ${
+                    product.price >= 1499 || cartSubtotal + product.price >= 1499
+                      ? "text-emerald-700"
+                      : "text-[#A98B5E]"
+                  }`}
+                />
+                {product.price >= 1499 ? (
+                  <span className="text-emerald-700 font-medium">
+                    Eligible for FREE express shipping across India
+                  </span>
+                ) : cartSubtotal + product.price >= 1499 ? (
+                  <span className="text-emerald-700 font-medium">
+                    Adding this unlocks FREE express shipping!
+                  </span>
+                ) : (
+                  <span>
+                    Free express shipping on orders ₹1,499+ (add{" "}
+                    <strong className="text-[#211A16]">
+                      {formatPrice(1499 - (cartSubtotal + product.price))}
+                    </strong>{" "}
+                    more)
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-[#A98B5E] shrink-0" />
-                <span>7-day hassle-free size exchange</span>
+                <span>3-day hassle-free size exchange</span>
               </div>
             </div>
 

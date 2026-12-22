@@ -90,11 +90,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroHeadlineLine1: "BUILT WILD.",
   heroHeadlineLine2: "LIVE FREE.",
   heroSubtitle: "Rugged Outdoor Tees. Untamed Spirit.",
-  announcementText: "FREE SHIPPING ON ALL ORDERS IN INDIA",
+  announcementText: "FREE SHIPPING ON ORDERS ₹1,499 & ABOVE",
   productCategories: DEFAULT_PRODUCT_CATEGORIES,
   codEnabled: true,
-  freeShippingThreshold: 0,
-  flatShippingRate: 0,
+  freeShippingThreshold: 1499,
+  flatShippingRate: 50,
 };
 
 export const SIZE_CHART = [
