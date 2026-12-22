@@ -4,6 +4,10 @@ export interface ParsedPurchaseBillItem {
   id: string;
   rowNo?: number;
   itemName: string;
+  parsedProductName?: string;
+  parsedColor?: string;
+  parsedColorHex?: string;
+  parsedSize?: TeeSize;
   hsn?: string;
   qty: number;
   rate?: number;
@@ -11,6 +15,137 @@ export interface ParsedPurchaseBillItem {
   gstPercent?: number;
   igst?: number;
   amount?: number;
+}
+
+const COLOR_HEX_MAP: Record<string, string> = {
+  black: "#141414",
+  "jet black": "#141414",
+  white: "#F5F5F5",
+  "off white": "#F3EFE6",
+  ivory: "#F8F5F0",
+  cream: "#EFE6D5",
+  beige: "#D8C7B2",
+  sand: "#D4C2A8",
+  brown: "#6B4423",
+  coffee: "#4B3621",
+  chocolate: "#3D2314",
+  grey: "#7A7A7A",
+  gray: "#7A7A7A",
+  charcoal: "#333333",
+  "melange": "#9E9E9E",
+  pink: "#E6A4B4",
+  "baby pink": "#F4C2C2",
+  lavender: "#B6A6CA",
+  purple: "#5B3A70",
+  red: "#B91C1C",
+  maroon: "#6B1D2F",
+  wine: "#5C1A28",
+  rust: "#A44A2C",
+  orange: "#D97706",
+  yellow: "#EAB308",
+  mustard: "#C68B2C",
+  green: "#2D5A3D",
+  olive: "#556B2F",
+  sage: "#879B86",
+  mint: "#98D8C8",
+  teal: "#1F6F78",
+  blue: "#2563EB",
+  "royal blue": "#1E40AF",
+  "sky blue": "#7DD3FC",
+  navy: "#1B2A4A",
+  "navy blue": "#1B2A4A",
+  denim: "#3B5998",
+};
+
+export function guessColorHex(colorName?: string): string {
+  if (!colorName) return "#141414";
+  const low = colorName.trim().toLowerCase();
+  if (COLOR_HEX_MAP[low]) return COLOR_HEX_MAP[low];
+  for (const [k, hex] of Object.entries(COLOR_HEX_MAP)) {
+    if (low.includes(k)) return hex;
+  }
+  return "#141414";
+}
+
+const VALID_SIZES = new Set<TeeSize>(["S", "M", "L", "XL", "XXL"]);
+
+/**
+ * Splits supplier item descriptions like:
+ *   "Oversized RN Fresh 240 GSM — Black / XL (Printed)"
+ * into { parsedProductName: "Oversized RN Fresh 240 GSM", parsedColor: "Black", parsedSize: "XL" }.
+ */
+export function parseItemAttributes(itemName: string): {
+  parsedProductName: string;
+  parsedColor: string;
+  parsedColorHex: string;
+  parsedSize: TeeSize;
+} {
+  let base = itemName.trim();
+  let color = "Jet Black";
+  let size: TeeSize = "L";
+
+  // Pattern 1: "<Product> — <Color> / <Size> ..." (em-dash, en-dash, or hyphen)
+  const dashSlashMatch = base.match(
+    /^(.+?)\s*[—–\-]\s*([A-Za-z][A-Za-z\s]{1,25}?)\s*\/\s*(XXL|XL|S|M|L)\b/i
+  );
+  if (dashSlashMatch) {
+    base = dashSlashMatch[1].trim();
+    color = dashSlashMatch[2].trim();
+    const sz = dashSlashMatch[3].toUpperCase() as TeeSize;
+    if (VALID_SIZES.has(sz)) size = sz;
+    return {
+      parsedProductName: base,
+      parsedColor: color,
+      parsedColorHex: guessColorHex(color),
+      parsedSize: size,
+    };
+  }
+
+  // Pattern 2: "<Color> / <Size>" anywhere in the string
+  const slashMatch = base.match(
+    /([A-Za-z][A-Za-z\s]{1,22}?)\s*\/\s*(XXL|XL|S|M|L)\b/i
+  );
+  if (slashMatch) {
+    color = slashMatch[1].trim();
+    const sz = slashMatch[2].toUpperCase() as TeeSize;
+    if (VALID_SIZES.has(sz)) size = sz;
+    base = base
+      .replace(slashMatch[0], "")
+      .replace(/[—–\-(\s]+$/g, "")
+      .trim();
+    return {
+      parsedProductName: base || itemName.trim(),
+      parsedColor: color,
+      parsedColorHex: guessColorHex(color),
+      parsedSize: size,
+    };
+  }
+
+  // Fallback: detect size token & known color keyword
+  for (const sz of ["XXL", "XL", "S", "M", "L"] as TeeSize[]) {
+    const rx = new RegExp(`(?:^|[\\s\\-_/(\\[,])${sz}(?:$|[\\s\\-_/)\\],])`, "i");
+    if (rx.test(base)) {
+      size = sz;
+      break;
+    }
+  }
+  const lower = base.toLowerCase();
+  for (const k of Object.keys(COLOR_HEX_MAP)) {
+    if (lower.includes(k)) {
+      color = k
+        .split(" ")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+      break;
+    }
+  }
+
+  return {
+    parsedProductName: base,
+    parsedColor: color,
+    parsedColorHex: guessColorHex(color),
+    parsedSize: size,
+  };
 }
 
 export interface ParsedPurchaseBillResult {
@@ -109,10 +244,13 @@ export function parsePurchaseBillText(rawText: string): ParsedPurchaseBillResult
     const mFull = line.match(fullRowRegex);
     if (mFull) {
       const qty = Math.max(1, Math.round(Number(mFull[4]) || 0));
+      const itemName = mFull[2].trim();
+      const attrs = parseItemAttributes(itemName);
       items.push({
         id: `bill-row-${idx}-${Date.now()}`,
         rowNo: Number(mFull[1]),
-        itemName: mFull[2].trim(),
+        itemName,
+        ...attrs,
         hsn: mFull[3],
         qty,
         rate: cleanNumber(mFull[5]),
@@ -127,10 +265,13 @@ export function parsePurchaseBillText(rawText: string): ParsedPurchaseBillResult
     const mCompact = line.match(compactHsnRowRegex);
     if (mCompact) {
       const qty = Math.max(1, Math.round(Number(mCompact[4]) || 0));
+      const itemName = mCompact[2].trim();
+      const attrs = parseItemAttributes(itemName);
       items.push({
         id: `bill-row-${idx}-${Date.now()}`,
         rowNo: Number(mCompact[1]),
-        itemName: mCompact[2].trim(),
+        itemName,
+        ...attrs,
         hsn: mCompact[3],
         qty,
         rate: cleanNumber(mCompact[5]),
@@ -144,10 +285,13 @@ export function parsePurchaseBillText(rawText: string): ParsedPurchaseBillResult
       const qty = Math.max(1, Math.round(Number(mGeneric[3]) || 0));
       // Avoid matching dates or phone numbers
       if (qty > 0 && qty <= 50000) {
+        const itemName = mGeneric[2].trim();
+        const attrs = parseItemAttributes(itemName);
         items.push({
           id: `bill-row-${idx}-${Date.now()}`,
           rowNo: Number(mGeneric[1]),
-          itemName: mGeneric[2].trim(),
+          itemName,
+          ...attrs,
           qty,
           rate: cleanNumber(mGeneric[4]),
           amount: cleanNumber(mGeneric[5]),
