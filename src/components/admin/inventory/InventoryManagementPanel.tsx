@@ -8,7 +8,9 @@ import {
   Plus,
   Minus,
   Search,
+  FileUp,
 } from "lucide-react";
+import { PurchaseBillImportModal } from "./PurchaseBillImportModal";
 import type {
   InventoryMovement,
   InventoryMovementType,
@@ -47,6 +49,7 @@ export function InventoryManagementPanel({
   const [moveType, setMoveType] = useState<InventoryMovementType>("restock");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [importBillOpen, setImportBillOpen] = useState(false);
 
   useEffect(() => {
     fetchInventoryMovementsClient().then(setMovements).catch(() => {});
@@ -231,6 +234,14 @@ export function InventoryManagementPanel({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setImportBillOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#211A16] text-white text-xs font-medium hover:bg-neutral-800 cursor-pointer shrink-0"
+        >
+          <FileUp className="w-3.5 h-3.5 text-[#A98B5E]" />
+          Import Purchase Bill (PDF / Excel)
+        </button>
       </div>
 
       {/* Variant Inventory Table */}
@@ -368,6 +379,21 @@ export function InventoryManagementPanel({
           </div>
         )}
       </div>
+
+      {/* Import Purchase Bill (PDF / Excel) Modal */}
+      {importBillOpen && (
+        <PurchaseBillImportModal
+          products={products}
+          adminUid={adminUid}
+          onClose={() => setImportBillOpen(false)}
+          onApplied={async (updatedProducts, summaryMsg) => {
+            onProductsUpdated(updatedProducts);
+            const freshMovements = await fetchInventoryMovementsClient();
+            setMovements(freshMovements);
+            onNotify(summaryMsg);
+          }}
+        />
+      )}
 
       {/* Adjust Stock Modal */}
       {adjustTarget && (
