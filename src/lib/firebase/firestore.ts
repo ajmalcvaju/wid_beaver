@@ -130,29 +130,25 @@ function writeLocal<T>(key: string, value: T): void {
   }
 }
 
-/** Real-time subscription to products (falls back to local/seed when Firebase not configured) */
+/** Real-time subscription to products from Firestore */
 export function subscribeProducts(onUpdate: (products: Product[]) => void): Unsubscribe {
   if (isFirebaseConfigured && db) {
     return onSnapshot(
       collection(db, "products"),
       (snap) => {
-        if (!snap.empty) {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
-            .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-          setMem("products:all", list);
-          writeLocal(LOCAL_PRODUCTS_KEY, list);
-          onUpdate(list);
-        } else {
-          onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS));
-        }
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
+          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        setMem("products:all", list);
+        writeLocal(LOCAL_PRODUCTS_KEY, list);
+        onUpdate(list);
       },
       () => {
-        onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS));
+        onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, []));
       }
     );
   }
-  onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS));
+  onUpdate(readLocal<Product[]>(LOCAL_PRODUCTS_KEY, []));
   return () => {};
 }
 
@@ -190,18 +186,16 @@ export async function fetchProducts(): Promise<Product[]> {
     if (isFirebaseConfigured && db) {
       try {
         const snap = await getDocs(collection(db, "products"));
-        if (!snap.empty) {
-          const list = snap.docs
-            .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
-            .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
-          writeLocal(LOCAL_PRODUCTS_KEY, list);
-          return list;
-        }
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Product, "id">) }))
+          .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        writeLocal(LOCAL_PRODUCTS_KEY, list);
+        return list;
       } catch {
         // fallback
       }
     }
-    return readLocal<Product[]>(LOCAL_PRODUCTS_KEY, SEED_PRODUCTS);
+    return readLocal<Product[]>(LOCAL_PRODUCTS_KEY, []);
   });
 }
 
