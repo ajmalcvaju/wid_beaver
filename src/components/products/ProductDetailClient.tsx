@@ -26,6 +26,7 @@ import { SIZE_CHART } from "@/data/seed";
 import { useStore } from "@/context/StoreContext";
 import { formatPrice } from "@/lib/format";
 import { ProductCard } from "@/components/products/ProductCard";
+import { ProductImageLightbox } from "@/components/products/ProductImageLightbox";
 import { PageBannerSlot } from "@/components/banners/PageBannerSlot";
 import { subscribeApprovedProductReviews } from "@/lib/firebase/reviews";
 import type { ProductReview } from "@/types/review";
@@ -763,29 +764,15 @@ export function ProductDetailClient({
         </div>
       )}
 
-      {/* Lightbox Zoom Modal */}
+      {/* Fullscreen Lightbox Zoom Modal */}
       {zoomOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-[#211A16]/90 flex items-center justify-center p-4"
-          onClick={() => setZoomOpen(false)}
-        >
-          <button
-            type="button"
-            aria-label="Close zoom"
-            className="absolute top-6 right-6 text-white p-2 cursor-pointer"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <div className="relative w-full max-w-[720px] aspect-[4/5]">
-            <Image
-              src={activeImages[selectedImage] || activeImages[0]}
-              alt={product.name}
-              fill
-              sizes="90vw"
-              className="object-contain"
-            />
-          </div>
-        </div>
+        <ProductImageLightbox
+          images={activeImages}
+          activeIndex={selectedImage}
+          productName={product.name}
+          onChangeIndex={setSelectedImage}
+          onClose={() => setZoomOpen(false)}
+        />
       )}
       </div>
       <PageBannerSlot
