@@ -796,7 +796,7 @@ export function OrderManagementPanel({
                           </p>
                           <p>Thank you for shopping with WildBeaver.</p>
                           <p className="text-[10px] text-[#667781]">
-                            WildBeaver — Built Wild. Live Free.
+                            WildBeaver — Built Wild Live Free
                           </p>
                         </div>
                         <div className="border-t border-neutral-100 py-2 flex items-center justify-center gap-1.5 text-[11px] font-medium text-[#00A5F4]">

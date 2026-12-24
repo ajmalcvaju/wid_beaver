@@ -14,7 +14,7 @@ interface ShopCatalogClientProps {
   description?: string;
 }
 
-const SIZES: TeeSize[] = ["S", "M", "L", "XL", "XXL"];
+const SIZES: TeeSize[] = ["S", "M", "L", "XL"];
 const PAGE_SIZE_OPTIONS = [5, 10, 15, 20] as const;
 
 function getPageNumbers(current: number, total: number): Array<number | "ellipsis"> {

@@ -131,7 +131,7 @@ export function openGstInvoicePrintView(order: Order, settings?: StoreSettings) 
 
     <div class="footer">
       <span>This is a computer-generated GST tax invoice and does not require a physical signature.</span>
-      <span>Built Wild. Live Free.</span>
+      <span>Built Wild Live Free</span>
     </div>
 
     <div class="no-print" style="margin-top:24px;text-align:center;">

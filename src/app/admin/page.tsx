@@ -196,7 +196,7 @@ type TabId =
   | "audit"
   | "storefront";
 
-const ALL_SIZES: TeeSize[] = ["S", "M", "L", "XL", "XXL"];
+const ALL_SIZES: TeeSize[] = ["S", "M", "L", "XL"];
 
 export default function AdminDashboardPage() {
   const {
@@ -633,8 +633,25 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const isDuplicateNewProductName = Boolean(
+    newName.trim() &&
+      products.some(
+        (p) =>
+          p.name.trim().toLowerCase() === newName.trim().toLowerCase() ||
+          p.slug ===
+            newName
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+      )
+  );
+
   async function handleAddProduct(e: React.FormEvent) {
     e.preventDefault();
+    if (isDuplicateNewProductName) {
+      notify(`A product named "${newName.trim().toUpperCase()}" already exists.`);
+      return;
+    }
     const slug = newName
       .trim()
       .toLowerCase()
@@ -793,6 +810,17 @@ export default function AdminDashboardPage() {
   async function handleSaveEditedProduct(e: React.FormEvent) {
     e.preventDefault();
     if (!editingProduct) return;
+    const dupEdit = products.some(
+      (p) =>
+        p.id !== editingProduct.id &&
+        p.name.trim().toLowerCase() === editingProduct.name.trim().toLowerCase()
+    );
+    if (dupEdit) {
+      notify(
+        `Another product named "${editingProduct.name.trim().toUpperCase()}" already exists.`
+      );
+      return;
+    }
     const synced = ensureVariantMatrix(editingProduct);
     // Clean per-colour images map and sync fallback primary images if needed
     const cleanedColorImages: Record<string, string[]> = {};
@@ -1241,8 +1269,17 @@ export default function AdminDashboardPage() {
                           value={newName}
                           onChange={(e) => setNewName(e.target.value)}
                           placeholder="e.g. RIDGE PRO"
-                          className="w-full px-3 py-2 border rounded-md text-sm"
+                          className={`w-full px-3 py-2 border rounded-md text-sm ${
+                            isDuplicateNewProductName
+                              ? "border-red-500 bg-red-50/40 focus:outline-none"
+                              : ""
+                          }`}
                         />
+                        {isDuplicateNewProductName && (
+                          <p className="mt-1 text-[11px] text-red-600 font-medium">
+                            A product with this name already exists.
+                          </p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-xs text-neutral-500 mb-1">
@@ -1533,7 +1570,8 @@ export default function AdminDashboardPage() {
                       </button>
                       <button
                         type="submit"
-                        className="bg-[#211A16] text-white text-xs font-medium uppercase tracking-wider px-5 py-2.5 rounded-md cursor-pointer hover:bg-neutral-800"
+                        disabled={isDuplicateNewProductName}
+                        className="bg-[#211A16] text-white text-xs font-medium uppercase tracking-wider px-5 py-2.5 rounded-md cursor-pointer hover:bg-neutral-800 disabled:opacity-45 disabled:cursor-not-allowed"
                       >
                         Save Product
                       </button>

@@ -1,4 +1,5 @@
 import { buildMetadata } from "@/lib/seo";
+import { SITE_CONFIG } from "@/config/site";
 
 export const metadata = buildMetadata({
   title: "Frequently Asked Questions",
@@ -52,6 +53,18 @@ export default function FaqPage() {
               <p className="mt-2.5 text-[13.5px] leading-[1.7] text-[#4A403A]">
                 {item.a}
               </p>
+              {item.id === "shipping" && (
+                <p className="mt-3 text-[13px] text-[#4A403A]">
+                  For any shipping or delivery queries, email us at{" "}
+                  <a
+                    href={`mailto:${SITE_CONFIG.email}`}
+                    className="font-semibold text-[#211A16] underline underline-offset-4 hover:text-[#A98B5E] transition-colors"
+                  >
+                    {SITE_CONFIG.email}
+                  </a>
+                  .
+                </p>
+              )}
             </article>
           ))}
         </div>

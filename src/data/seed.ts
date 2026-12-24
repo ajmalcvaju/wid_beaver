@@ -87,8 +87,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroVideoMp4: "/videos/hero-video.mp4",
   heroVideoWebm: "/videos/hero-video.webm",
   heroPoster: "/images/hero-poster.jpg",
-  heroHeadlineLine1: "BUILT WILD.",
-  heroHeadlineLine2: "LIVE FREE.",
+  heroHeadlineLine1: "BUILT WILD",
+  heroHeadlineLine2: "LIVE FREE",
   heroSubtitle: "Rugged Outdoor Tees. Untamed Spirit.",
   announcementText: "FREE SHIPPING ON ORDERS ₹1,499 & ABOVE",
   productCategories: DEFAULT_PRODUCT_CATEGORIES,
@@ -102,5 +102,4 @@ export const SIZE_CHART = [
   { size: "M", chest: '42"', length: '28.5"', shoulder: '19.5"' },
   { size: "L", chest: '44"', length: '29.5"', shoulder: '20.5"' },
   { size: "XL", chest: '46"', length: '30.5"', shoulder: '21.5"' },
-  { size: "XXL", chest: '48"', length: '31.5"', shoulder: '22.5"' },
 ];

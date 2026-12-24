@@ -3,7 +3,7 @@ import Link from "next/link";
 import { buildMetadata } from "@/lib/seo";
 
 export const metadata = buildMetadata({
-  title: "About Us — Built Wild. Live Free.",
+  title: "About Us — Built Wild Live Free",
   description:
     "The story behind WildBeaver — rugged outdoor monochrome T-shirts, The Untamed Beaver emblem, and 240 GSM combed cotton craftsmanship.",
   path: "/about",
@@ -19,7 +19,7 @@ export default function AboutPage() {
             THE WILDBEAVER STORY
           </p>
           <h1 className="mt-3 font-serif text-[38px] sm:text-[52px] uppercase tracking-[0.04em] leading-tight">
-            BUILT WILD. LIVE FREE.
+            BUILT WILD LIVE FREE
           </h1>
           <p className="mt-5 text-[14.5px] leading-[1.8] text-[#C7BEB5] max-w-[660px] mx-auto">
             WildBeaver is a T-shirt brand with a rugged, outdoor spirit. Every mark we create has to work hardest on the garment itself — bold enough for a big chest print, simple enough for a small woven neck label, and with enough attitude to make people want to wear it.
@@ -55,7 +55,8 @@ export default function AboutPage() {
             <p>
               <strong className="text-[#211A16]">Fabric:</strong> 100% Combed Heavyweight Cotton (240–260 GSM), bio-washed and pre-shrunk.
             </p>
-            <p>
+            {/* Temporarily hidden */}
+            <p className="hidden">
               <strong className="text-[#211A16]">Packaging:</strong> Delivered in our textured ivory rigid box with a woven sleeve tag and gold-foil thank you card.
             </p>
           </div>

@@ -1,7 +1,7 @@
 export const SITE_CONFIG = {
   name: "WILDBEAVER",
   legalName: "WildBeaver Apparel",
-  tagline: "Built Wild. Live Free.",
+  tagline: "Built Wild Live Free",
   subtitle: "Rugged Outdoor Tees. Untamed Spirit.",
   description:
     "WildBeaver is a rugged heavyweight T-shirt brand with an untamed outdoor spirit. Bold monochrome chest prints, back graphics, and woven tags crafted to last.",
@@ -25,8 +25,8 @@ export const SITE_CONFIG = {
     mp4Src: "/videos/hero-video.mp4",
     webmSrc: "",
     posterSrc: "/images/hero-poster.jpg",
-    headlineLine1: "BUILT WILD.",
-    headlineLine2: "LIVE FREE.",
+    headlineLine1: "BUILT WILD",
+    headlineLine2: "LIVE FREE",
     subtitle: "Rugged Outdoor Tees. Untamed Spirit.",
     primaryCta: { label: "SHOP NOW", href: "/shop" },
     secondaryCta: { label: "EXPLORE COLLECTION", href: "/collections/new-arrivals" },
@@ -159,7 +159,7 @@ export const SITE_CONFIG = {
   },
   footer: {
     blurb:
-      "Built Wild. Live Free. Discover heavyweight monochrome tees, long lasting premium quality rugged apparel.",
+      "Built Wild Live Free — Discover heavyweight monochrome tees, long lasting premium quality rugged apparel.",
     navInline: [
       { label: "Home", href: "/" },
       { label: "Shop", href: "/shop" },
