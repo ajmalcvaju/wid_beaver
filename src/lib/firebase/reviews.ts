@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -156,6 +157,52 @@ export function subscribeApprovedProductReviews(
         .filter((r) => r.productId === productId && r.status === "approved")
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     );
+  };
+  emit();
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(REVIEWS_EVENT, emit);
+  window.addEventListener("storage", emit);
+  return () => {
+    window.removeEventListener(REVIEWS_EVENT, emit);
+    window.removeEventListener("storage", emit);
+  };
+}
+
+/** Public: Real-time subscription to approved reviews featured in "Our Community" on the homepage */
+export function subscribeCommunityReviews(
+  onUpdate: (reviews: ProductReview[]) => void
+): Unsubscribe {
+  const sortReviews = (list: ProductReview[]) =>
+    list
+      .filter((r) => r.status === "approved" && r.featuredInCommunity === true)
+      .sort((a, b) =>
+        (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+      );
+
+  if (isFirebaseConfigured && db) {
+    const q = query(
+      collection(db, "product_reviews"),
+      where("featuredInCommunity", "==", true)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const mapped = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ProductReview, "id">),
+        }));
+        onUpdate(sortReviews(mapped));
+      },
+      () => {
+        const all = readLocal<ProductReview[]>(LOCAL_REVIEWS_KEY, []);
+        onUpdate(sortReviews(all));
+      }
+    );
+  }
+
+  const emit = () => {
+    const all = readLocal<ProductReview[]>(LOCAL_REVIEWS_KEY, []);
+    onUpdate(sortReviews(all));
   };
   emit();
   if (typeof window === "undefined") return () => {};
@@ -560,27 +607,107 @@ export async function toggleHelpfulVote(
   writeLocal(LOCAL_REVIEWS_KEY, next, REVIEWS_EVENT);
 }
 
-/** Admin: Moderate Review (Approve / Reject / Hide / Edit / Delete / Reply / DeleteReply) */
+/** Admin: Moderate Review (Approve / Reject / Hide / Edit / Delete / Reply / DeleteReply / ToggleCommunity) */
 export async function adminModerateReview(params: {
   reviewId: string;
-  action: "approve" | "reject" | "hide" | "edit" | "delete" | "reply" | "deleteReply";
+  action:
+    | "approve"
+    | "reject"
+    | "hide"
+    | "edit"
+    | "delete"
+    | "reply"
+    | "deleteReply"
+    | "toggleCommunity";
   rating?: number;
   reviewTitle?: string;
   reviewText?: string;
   responseText?: string;
+  featuredInCommunity?: boolean;
   adminId?: string;
 }): Promise<void> {
-  if (isFirebaseConfigured && functions) {
-    const fn = httpsCallable<Record<string, unknown>, Record<string, unknown>>(
-      functions,
-      "adminModerateReview"
-    );
-    await fn(params);
+  const now = new Date().toISOString();
+  const statusMap: Record<string, ReviewStatus | undefined> = {
+    approve: "approved",
+    reject: "rejected",
+    hide: "hidden",
+  };
+
+  if (isFirebaseConfigured && db) {
+    const ref = doc(db, "product_reviews", params.reviewId);
+
+    if (params.action === "delete") {
+      await deleteDoc(ref);
+      return;
+    }
+
+    const mappedStatus = statusMap[params.action];
+    if (mappedStatus) {
+      const updatePayload: Record<string, unknown> = {
+        status: mappedStatus,
+        updatedAt: now,
+      };
+      if (mappedStatus !== "approved") {
+        updatePayload.featuredInCommunity = false;
+      }
+      await setDoc(ref, updatePayload, { merge: true });
+      return;
+    }
+
+    if (params.action === "toggleCommunity") {
+      const featured = Boolean(params.featuredInCommunity);
+      const updatePayload: Record<string, unknown> = {
+        featuredInCommunity: featured,
+        updatedAt: now,
+      };
+      if (featured) {
+        updatePayload.status = "approved";
+      }
+      await setDoc(ref, updatePayload, { merge: true });
+      return;
+    }
+
+    if (params.action === "edit") {
+      const updatePayload: Record<string, unknown> = { updatedAt: now };
+      if (params.rating !== undefined) updatePayload.rating = params.rating;
+      if (params.reviewTitle !== undefined)
+        updatePayload.reviewTitle = params.reviewTitle;
+      if (params.reviewText !== undefined)
+        updatePayload.reviewText = params.reviewText;
+      await setDoc(ref, updatePayload, { merge: true });
+      return;
+    }
+
+    if (params.action === "reply") {
+      const existingSnap = await getDoc(ref);
+      const existingData = existingSnap.exists()
+        ? (existingSnap.data() as Partial<ProductReview>)
+        : {};
+      await setDoc(
+        ref,
+        {
+          adminResponse: {
+            text: (params.responseText || "").trim(),
+            adminId: params.adminId || "admin",
+            adminName: "WildBeaver Store",
+            createdAt: existingData.adminResponse?.createdAt || now,
+            updatedAt: now,
+          },
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    if (params.action === "deleteReply") {
+      await setDoc(ref, { adminResponse: null, updatedAt: now }, { merge: true });
+      return;
+    }
     return;
   }
 
   const current = readLocal<ProductReview[]>(LOCAL_REVIEWS_KEY, []);
-  const now = new Date().toISOString();
 
   if (params.action === "delete") {
     writeLocal(
@@ -591,17 +718,26 @@ export async function adminModerateReview(params: {
     return;
   }
 
-  const statusMap: Record<string, ReviewStatus | undefined> = {
-    approve: "approved",
-    reject: "rejected",
-    hide: "hidden",
-  };
-
   const next = current.map((r) => {
     if (r.id !== params.reviewId) return r;
     const mappedStatus = statusMap[params.action];
     if (mappedStatus) {
-      return { ...r, status: mappedStatus, updatedAt: now };
+      return {
+        ...r,
+        status: mappedStatus,
+        featuredInCommunity:
+          mappedStatus === "approved" ? r.featuredInCommunity : false,
+        updatedAt: now,
+      };
+    }
+    if (params.action === "toggleCommunity") {
+      const featured = Boolean(params.featuredInCommunity);
+      return {
+        ...r,
+        featuredInCommunity: featured,
+        status: featured ? ("approved" as ReviewStatus) : r.status,
+        updatedAt: now,
+      };
     }
     if (params.action === "edit") {
       return {

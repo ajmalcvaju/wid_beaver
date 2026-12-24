@@ -5,7 +5,7 @@ import { buildMetadata } from "@/lib/seo";
 export const metadata = buildMetadata({
   title: "About Us — Built Wild Live Free",
   description:
-    "The story behind WildBeaver — rugged outdoor monochrome T-shirts, The Untamed Beaver emblem, and 240 GSM combed cotton craftsmanship.",
+    "The WildBeaver Story — More than apparel. A lifestyle built around freedom, individuality and fearless self-expression.",
   path: "/about",
 });
 
@@ -15,14 +15,19 @@ export default function AboutPage() {
       {/* Dark Banner */}
       <section className="w-full bg-[#211A16] text-[#F8F5F0] py-20 lg:py-24">
         <div className="max-w-[1100px] mx-auto px-6 sm:px-10 text-center">
-          <p className="text-[10.5px] tracking-[0.18em] uppercase text-[#C4A46E]">
+          <p className="text-[11px] sm:text-[12px] tracking-[0.2em] uppercase text-[#C4A46E] font-medium">
             THE WILDBEAVER STORY
           </p>
-          <h1 className="mt-3 font-serif text-[38px] sm:text-[52px] uppercase tracking-[0.04em] leading-tight">
-            BUILT WILD LIVE FREE
+          <h1 className="mt-5 font-serif uppercase leading-[1.15]">
+            <span className="block text-[40px] sm:text-[56px] tracking-[0.06em] text-[#F8F5F0]">
+              BUILT WILD
+            </span>
+            <span className="block mt-1.5 text-[24px] sm:text-[32px] tracking-[0.14em] text-[#C4A46E]">
+              LIVE FREE
+            </span>
           </h1>
-          <p className="mt-5 text-[14.5px] leading-[1.8] text-[#C7BEB5] max-w-[660px] mx-auto">
-            WildBeaver is a T-shirt brand with a rugged, outdoor spirit. Every mark we create has to work hardest on the garment itself — bold enough for a big chest print, simple enough for a small woven neck label, and with enough attitude to make people want to wear it.
+          <p className="mt-6 text-[15px] sm:text-[17px] leading-[1.7] text-[#E6DFD7] max-w-[540px] mx-auto">
+            More than apparel. A lifestyle built around freedom, individuality and fearless self-expression.
           </p>
         </div>
       </section>

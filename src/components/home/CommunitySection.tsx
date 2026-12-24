@@ -1,26 +1,48 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, Star } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, Star } from "lucide-react";
 import { SITE_CONFIG } from "@/config/site";
+import type { ProductReview } from "@/types/review";
+import { subscribeCommunityReviews } from "@/lib/firebase/reviews";
 
 export function CommunitySection() {
-  const { testimonials, communityMedia } = SITE_CONFIG;
+  const { communityMedia } = SITE_CONFIG;
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const current = testimonials[activeIndex];
+  useEffect(() => {
+    const unsub = subscribeCommunityReviews((list) => {
+      setReviews(list);
+      setActiveIndex((prev) => (list.length === 0 ? 0 : Math.min(prev, list.length - 1)));
+    });
+    return () => unsub();
+  }, []);
+
+  // Only show genuine customer reviews selected by Admin in Review Management
+  if (reviews.length === 0) {
+    return null;
+  }
+
+  const safeIndex = activeIndex >= reviews.length ? 0 : activeIndex;
+  const current = reviews[safeIndex];
+  const rating = Math.max(1, Math.min(5, Math.round(current.rating || 5)));
+  const quote =
+    current.reviewText?.trim() ||
+    current.reviewTitle?.trim() ||
+    "";
+  const showcaseImage = current.images?.[0]?.url || communityMedia.image;
+  const showcaseAlt = current.images?.[0]?.url
+    ? `${current.customerName} wearing ${current.productName}`
+    : communityMedia.alt;
 
   const handlePrev = () => {
-    setActiveIndex((prev) =>
-      prev === 0 ? testimonials.length - 1 : prev - 1
-    );
+    setActiveIndex((prev) => (prev === 0 ? reviews.length - 1 : prev - 1));
   };
 
   const handleNext = () => {
-    setActiveIndex((prev) =>
-      prev === testimonials.length - 1 ? 0 : prev + 1
-    );
+    setActiveIndex((prev) => (prev === reviews.length - 1 ? 0 : prev + 1));
   };
 
   return (
@@ -35,46 +57,63 @@ export function CommunitySection() {
             OUR COMMUNITY
           </p>
 
-          {/* 5 Gold Stars */}
+          {/* Gold Stars */}
           <div
-            aria-label={`${current.rating} out of 5 stars`}
+            aria-label={`${rating} out of 5 stars`}
             className="mt-3.5 flex items-center justify-center lg:justify-start gap-1 text-[#A98B5E]"
           >
-            {Array.from({ length: current.rating }).map((_, idx) => (
+            {Array.from({ length: 5 }).map((_, idx) => (
               <Star
                 key={idx}
-                className="w-3.5 h-3.5 fill-[#A98B5E] text-[#A98B5E]"
+                className={`w-3.5 h-3.5 ${
+                  idx < rating
+                    ? "fill-[#A98B5E] text-[#A98B5E]"
+                    : "text-[#D8CFC4]"
+                }`}
               />
             ))}
           </div>
 
           <blockquote className="mt-4 lg:mt-5 font-serif text-[21px] sm:text-[26px] lg:text-[30px] leading-[1.42] lg:leading-[1.35] text-[#211A16] font-normal max-w-[360px] sm:max-w-[520px] lg:max-w-none mx-auto lg:mx-0">
-            &ldquo;{current.quote}&rdquo;
+            &ldquo;{quote}&rdquo;
           </blockquote>
 
-          <p className="mt-4 lg:mt-5 text-[10.5px] tracking-[0.14em] uppercase text-[#6B5F56] font-medium">
-            — {current.author}
-          </p>
+          <div className="mt-4 lg:mt-5 flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1 text-[10.5px] tracking-[0.14em] uppercase text-[#6B5F56] font-medium">
+            <span>— {current.customerName}</span>
+            {current.verifiedPurchase && (
+              <span className="inline-flex items-center gap-1 text-[#8F7040]">
+                <BadgeCheck className="w-3.5 h-3.5" />
+                Verified Buyer
+              </span>
+            )}
+          </div>
+          {current.productName && (
+            <p className="mt-1 text-[11px] text-[#8A7D72]">
+              {current.productName}
+            </p>
+          )}
 
           {/* Circular Outlined Carousel Controls */}
-          <div className="mt-6 lg:mt-7 flex items-center justify-center lg:justify-start gap-2.5">
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Previous testimonial"
-              className="w-9 h-9 rounded-full border border-[#D8CFC4] flex items-center justify-center text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4 stroke-[1.5]" />
-            </button>
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next testimonial"
-              className="w-9 h-9 rounded-full border border-[#D8CFC4] flex items-center justify-center text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4 stroke-[1.5]" />
-            </button>
-          </div>
+          {reviews.length > 1 && (
+            <div className="mt-6 lg:mt-7 flex items-center justify-center lg:justify-start gap-2.5">
+              <button
+                type="button"
+                onClick={handlePrev}
+                aria-label="Previous testimonial"
+                className="w-9 h-9 rounded-full border border-[#D8CFC4] flex items-center justify-center text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4 stroke-[1.5]" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNext}
+                aria-label="Next testimonial"
+                className="w-9 h-9 rounded-full border border-[#D8CFC4] flex items-center justify-center text-[#211A16] hover:border-[#211A16] transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4 stroke-[1.5]" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Right Lifestyle Showcase Card */}
@@ -82,8 +121,8 @@ export function CommunitySection() {
           <div className="rounded-[12px] overflow-hidden bg-[#0A0908] shadow-[0_14px_34px_rgba(33,26,22,0.14)]">
             <div className="relative aspect-[16/10] w-full">
               <Image
-                src={communityMedia.image}
-                alt={communityMedia.alt}
+                src={showcaseImage}
+                alt={showcaseAlt}
                 fill
                 quality={85}
                 sizes="(max-width: 1024px) 100vw, 55vw"

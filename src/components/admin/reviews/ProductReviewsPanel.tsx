@@ -15,6 +15,7 @@ import {
   MessageSquare,
   X,
   Pencil,
+  Sparkles,
 } from "lucide-react";
 import type { ProductReview, ReviewStatus } from "@/types/review";
 import {
@@ -48,6 +49,7 @@ export function ProductReviewsPanel({
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [withImagesOnly, setWithImagesOnly] = useState(false);
   const [withVideosOnly, setWithVideosOnly] = useState(false);
+  const [communityOnly, setCommunityOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"recent" | "highest" | "lowest">(
     "recent"
   );
@@ -69,6 +71,12 @@ export function ProductReviewsPanel({
   }, []);
 
   const stats = useMemo(() => computeReviewDashboardStats(reviews), [reviews]);
+  const communityCount = useMemo(
+    () =>
+      reviews.filter((r) => r.status === "approved" && r.featuredInCommunity)
+        .length,
+    [reviews]
+  );
 
   const selectedReview = useMemo(
     () => reviews.find((r) => r.id === selectedReviewId) || null,
@@ -101,6 +109,9 @@ export function ProductReviewsPanel({
     if (withVideosOnly) {
       list = list.filter((r) => (r.videos?.length || 0) > 0);
     }
+    if (communityOnly) {
+      list = list.filter((r) => Boolean(r.featuredInCommunity));
+    }
 
     if (sortBy === "recent") {
       list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -119,6 +130,7 @@ export function ProductReviewsPanel({
     verifiedOnly,
     withImagesOnly,
     withVideosOnly,
+    communityOnly,
     sortBy,
   ]);
 
@@ -140,6 +152,21 @@ export function ProductReviewsPanel({
   ) {
     await adminModerateReview({ reviewId, action, adminId });
     onNotify(`Review marked as ${action === "approve" ? "approved" : action === "reject" ? "rejected" : "hidden"}`);
+  }
+
+  async function handleToggleCommunity(rev: ProductReview) {
+    const nextFeatured = !rev.featuredInCommunity;
+    await adminModerateReview({
+      reviewId: rev.id,
+      action: "toggleCommunity",
+      featuredInCommunity: nextFeatured,
+      adminId,
+    });
+    onNotify(
+      nextFeatured
+        ? "Added to Our Community on Homepage (and approved)"
+        : "Removed from Our Community on Homepage"
+    );
   }
 
   async function handleDeleteConfirmed(reviewId: string) {
@@ -311,6 +338,18 @@ export function ProductReviewsPanel({
             />
             With Videos
           </label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer text-[#8F7040] font-medium">
+            <input
+              type="checkbox"
+              checked={communityOnly}
+              onChange={(e) => {
+                setCommunityOnly(e.target.checked);
+                setPage(1);
+              }}
+              className="accent-[#A98B5E]"
+            />
+            Our Community ({communityCount})
+          </label>
         </div>
       </div>
 
@@ -413,11 +452,19 @@ export function ProductReviewsPanel({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase ${STATUS_STYLE[rev.status]}`}
-                      >
-                        {rev.status}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-semibold uppercase ${STATUS_STYLE[rev.status]}`}
+                        >
+                          {rev.status}
+                        </span>
+                        {rev.featuredInCommunity && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#D8C5A3] bg-[#FBF7EF] text-[#8F7040] text-[9.5px] font-semibold uppercase tracking-wide">
+                            <Sparkles className="w-2.5 h-2.5" />
+                            Our Community
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-neutral-500 whitespace-nowrap">
                       {new Date(rev.createdAt).toLocaleDateString("en-IN")}
@@ -431,6 +478,22 @@ export function ProductReviewsPanel({
                           className="p-1.5 rounded hover:bg-neutral-100 text-neutral-700 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCommunity(rev)}
+                          title={
+                            rev.featuredInCommunity
+                              ? "Remove from Our Community (Homepage)"
+                              : "Feature in Our Community (Homepage)"
+                          }
+                          className={`p-1.5 rounded cursor-pointer transition-colors ${
+                            rev.featuredInCommunity
+                              ? "bg-[#FBF7EF] text-[#A98B5E] hover:bg-[#F3E9D4]"
+                              : "hover:bg-amber-50 text-neutral-400 hover:text-[#A98B5E]"
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
                         </button>
                         {rev.status !== "approved" && (
                           <button
@@ -737,6 +800,20 @@ export function ProductReviewsPanel({
 
                 {/* Quick Moderation Controls */}
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleCommunity(selectedReview)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-colors ${
+                      selectedReview.featuredInCommunity
+                        ? "bg-[#A98B5E] text-white border-[#A98B5E] hover:bg-[#8F7040]"
+                        : "bg-[#FBF7EF] text-[#8F7040] border-[#D8C5A3] hover:bg-[#F3E9D4]"
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {selectedReview.featuredInCommunity
+                      ? "In Our Community"
+                      : "Add to Our Community"}
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleAction(selectedReview.id, "approve")}

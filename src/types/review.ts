@@ -45,6 +45,7 @@ export interface ProductReview {
   videos: ReviewVideoMedia[];
   verifiedPurchase: boolean;
   status: ReviewStatus;
+  featuredInCommunity?: boolean;
   helpfulCount: number;
   helpfulUserIds?: string[];
   adminResponse?: AdminReviewResponse | null;
