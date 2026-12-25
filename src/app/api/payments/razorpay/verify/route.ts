@@ -1,6 +1,6 @@
 import * as crypto from "crypto";
 import { NextResponse } from "next/server";
-import { getAdminDb } from "@/lib/server/firebaseAdmin";
+import { confirmPaidRazorpayOrder } from "@/lib/server/confirmPaidOrder";
 
 export const runtime = "nodejs";
 
@@ -51,31 +51,23 @@ export async function POST(req: Request) {
       );
     }
 
-    // Best-effort sync to Firestore order & payment records if orderId is passed
-    if (body.orderId) {
-      try {
-        const db = getAdminDb();
-        const nowIso = new Date().toISOString();
-        await db.doc(`orders/${body.orderId}`).set(
-          {
-            paymentStatus: "paid",
-            status: "confirmed",
-            paymentGateway: "razorpay",
-            paymentGatewayOrderId: razorpayOrderId,
-            paymentTransactionId: razorpayPaymentId,
-            updatedAt: nowIso,
-          },
-          { merge: true }
-        );
-      } catch (syncErr) {
-        console.warn("[razorpay/verify] Firestore sync skipped:", syncErr);
-      }
+    let confirmedOrder = null;
+    try {
+      confirmedOrder = await confirmPaidRazorpayOrder({
+        orderId: body.orderId?.trim() || undefined,
+        razorpayOrderId,
+        razorpayPaymentId,
+        actor: "razorpay_verify",
+      });
+    } catch (syncErr) {
+      console.warn("[razorpay/verify] Firestore confirmation warning:", syncErr);
     }
 
     return NextResponse.json({
       verified: true,
       razorpayOrderId,
       razorpayPaymentId,
+      order: confirmedOrder || undefined,
     });
   } catch (err) {
     console.error("[razorpay/verify] Error:", err);

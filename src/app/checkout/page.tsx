@@ -6,6 +6,7 @@ import Image from "next/image";
 import { CheckCircle2, Lock, Truck, FileText, AlertCircle, MapPin, Plus, Tag, X } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
 import {
+  calculateGstBreakdown,
   checkPinServiceabilityClient,
   placeServerVerifiedOrder,
 } from "@/lib/firebase/commerce";
@@ -511,7 +512,13 @@ export default function CheckoutPage() {
       };
 
       if (paymentMethod === "online") {
-        // 1. Create server-side Razorpay Order
+        // 1. Pre-save pending order in Firestore AND create server-side Razorpay Order
+        //    so even if the customer closes their browser / UPI app after paying, the order is never lost.
+        const gstBreakdown = calculateGstBreakdown(
+          Math.max(0, cartSubtotal - discount),
+          stateName,
+          settings
+        );
         const createRes = await fetch("/api/payments/razorpay/create-order/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -523,6 +530,33 @@ export default function CheckoutPage() {
               phone,
               pinCode: cleanPin,
             },
+            orderDraft: {
+              items: cart,
+              shippingAddress: {
+                fullName,
+                email: email.trim(),
+                phone,
+                line1,
+                line2,
+                city,
+                state: stateName,
+                postalCode: cleanPin,
+                addressType,
+                country: "India",
+              },
+              subtotal: cartSubtotal,
+              discount,
+              couponCode: appliedCode || undefined,
+              shippingCost,
+              codCharge: 0,
+              tax: gstBreakdown.totalTax,
+              cgst: gstBreakdown.cgst,
+              sgst: gstBreakdown.sgst,
+              igst: gstBreakdown.igst,
+              total,
+              userId: user?.uid || "guest",
+              idempotencyKey,
+            },
           }),
         });
         const createRaw = await createRes.text();
@@ -531,6 +565,9 @@ export default function CheckoutPage() {
           amount?: number;
           currency?: string;
           keyId?: string;
+          orderId?: string;
+          orderNumber?: string;
+          order?: Order;
           error?: string;
         } = {};
         try {
@@ -609,14 +646,17 @@ export default function CheckoutPage() {
           }
         );
 
-        // 4. Cryptographically verify Razorpay signature on the server
+        // 4. Cryptographically verify Razorpay signature & confirm the pre-saved Firestore order on the server
         const verifyRes = await fetch("/api/payments/razorpay/verify/", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(paymentResult),
+          body: JSON.stringify({
+            ...paymentResult,
+            orderId: createData.orderId,
+          }),
         });
         const verifyRaw = await verifyRes.text();
-        let verifyData: { verified?: boolean; error?: string } = {};
+        let verifyData: { verified?: boolean; order?: Order; error?: string } = {};
         try {
           verifyData = verifyRaw ? JSON.parse(verifyRaw) : {};
         } catch {
@@ -629,6 +669,30 @@ export default function CheckoutPage() {
           );
         }
 
+        if (verifyData.order) {
+          const confirmed = verifyData.order;
+          trackCommerceEvent(
+            "purchase",
+            {
+              transaction_id: confirmed.orderNumber,
+              currency: "INR",
+              value: confirmed.total,
+              coupon: confirmed.couponCode || undefined,
+              items: confirmed.items.map((i) => ({
+                item_id: i.sku,
+                item_name: i.name,
+                price: i.price,
+                quantity: i.quantity,
+              })),
+            },
+            `purchase_${confirmed.id}`
+          );
+          clearCart();
+          setConfirmedOrder(confirmed);
+          return;
+        }
+
+        // Fallback if server pre-save was unavailable
         await finalizeOrder(paymentResult);
         return;
       }
