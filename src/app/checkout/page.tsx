@@ -282,16 +282,42 @@ export default function CheckoutPage() {
     .map((c) => {
       const minOrder = Number(c.minOrderAmount || 0);
       const firstOrderBlocked = Boolean(c.firstOrderOnly && hasPreviousOrders);
-      const eligible = cartSubtotal >= minOrder && !firstOrderBlocked;
+      const scope = c.productScope || "all";
+      const targetIds = c.applicableProductIds || [];
+      const eligibleItems =
+        scope === "selected"
+          ? cart.filter((item) => targetIds.includes(item.productId))
+          : scope === "exclude"
+          ? cart.filter((item) => !targetIds.includes(item.productId))
+          : cart;
+      const eligibleSubtotal = eligibleItems.reduce(
+        (sum, item) => sum + item.price * item.quantity,
+        0
+      );
+      const productScopeBlocked =
+        scope !== "all" && eligibleItems.length === 0;
+      const eligible =
+        eligibleSubtotal >= minOrder &&
+        !firstOrderBlocked &&
+        !productScopeBlocked;
       const rawSavings =
         c.type === "percentage"
-          ? Math.round((cartSubtotal * c.value) / 100)
-          : c.value;
+          ? Math.round((eligibleSubtotal * c.value) / 100)
+          : Math.min(eligibleSubtotal, c.value);
       const savings =
         c.type === "percentage" && c.maxDiscount
           ? Math.min(rawSavings, c.maxDiscount)
           : rawSavings;
-      return { ...c, minOrder, firstOrderBlocked, eligible, savings };
+      return {
+        ...c,
+        minOrder,
+        firstOrderBlocked,
+        productScopeBlocked,
+        eligibleSubtotal,
+        eligibleItemCount: eligibleItems.length,
+        eligible,
+        savings,
+      };
     })
     .sort((a, b) => {
       if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
@@ -1189,10 +1215,23 @@ export default function CheckoutPage() {
                       setCouponError(`"${code}" is valid only on your first order.`);
                       return;
                     }
+                    if (found.productScopeBlocked) {
+                      setAppliedCode(null);
+                      setCouponError(
+                        found.productScope === "selected"
+                          ? `"${code}" is valid only on selected products.`
+                          : `"${code}" is not applicable to the products in your cart.`
+                      );
+                      return;
+                    }
                     if (!found.eligible) {
                       setAppliedCode(null);
                       setCouponError(
-                        `"${code}" requires a minimum order of ${formatPrice(found.minOrder)}.`
+                        `"${code}" requires a minimum ${
+                          found.productScope && found.productScope !== "all"
+                            ? "eligible items "
+                            : "order "
+                        }amount of ${formatPrice(found.minOrder)}.`
                       );
                       return;
                     }
@@ -1243,7 +1282,10 @@ export default function CheckoutPage() {
                     {availableCoupons.map((c) => {
                       const isApplied =
                         couponObj?.code.toUpperCase() === c.code.toUpperCase();
-                      const remaining = Math.max(0, c.minOrder - cartSubtotal);
+                      const remaining = Math.max(
+                        0,
+                        c.minOrder - c.eligibleSubtotal
+                      );
                       return (
                         <div
                           key={c.code}
@@ -1268,13 +1310,39 @@ export default function CheckoutPage() {
                                   1st Order Only
                                 </span>
                               )}
+                              {c.productScope === "selected" && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-semibold uppercase">
+                                  Selected Products
+                                </span>
+                              )}
+                              {c.productScope === "exclude" && (
+                                <span className="px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-700 text-[9px] font-semibold uppercase">
+                                  Exclusions Apply
+                                </span>
+                              )}
                             </div>
                             <p className="mt-1 text-[10.5px] text-[#6B5F56]">
                               {c.firstOrderBlocked
                                 ? "Valid only on your first order"
+                                : c.productScopeBlocked
+                                ? c.productScope === "selected"
+                                  ? "Valid only on selected products"
+                                  : "Not applicable to items in your cart"
                                 : c.eligible
-                                ? `Save ${formatPrice(c.savings)} on this order`
-                                : `Add ${formatPrice(remaining)} more to unlock (Min. ${formatPrice(c.minOrder)})`}
+                                ? `Save ${formatPrice(c.savings)} on this order${
+                                    c.productScope &&
+                                    c.productScope !== "all" &&
+                                    c.eligibleItemCount < cart.length
+                                      ? ` (${c.eligibleItemCount} eligible item${
+                                          c.eligibleItemCount === 1 ? "" : "s"
+                                        })`
+                                      : ""
+                                  }`
+                                : `Add ${formatPrice(remaining)} more${
+                                    c.productScope && c.productScope !== "all"
+                                      ? " of eligible items"
+                                      : ""
+                                  } to unlock (Min. ${formatPrice(c.minOrder)})`}
                             </p>
                           </div>
 

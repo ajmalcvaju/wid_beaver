@@ -20,11 +20,12 @@ import {
 } from "lucide-react";
 import { saveCoupon, deleteCoupon } from "@/lib/firebase/firestore";
 import { formatPrice } from "@/lib/format";
-import type { Coupon, Order } from "@/types/ecommerce";
+import type { Coupon, CouponProductScope, Order, Product } from "@/types/ecommerce";
 
 interface CouponManagementPanelProps {
   coupons: Coupon[];
   orders: Order[];
+  products: Product[];
   onCouponsChanged: (next: Coupon[]) => void;
   onRefreshStoreCoupons: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -67,6 +68,7 @@ function formatExpiryDate(iso?: string): string {
 export function CouponManagementPanel({
   coupons,
   orders,
+  products,
   onCouponsChanged,
   onRefreshStoreCoupons,
   onNotify,
@@ -87,6 +89,9 @@ export function CouponManagementPanel({
   const [expiresAt, setExpiresAt] = useState("");
   const [description, setDescription] = useState("");
   const [firstOrderOnly, setFirstOrderOnly] = useState(false);
+  const [productScope, setProductScope] = useState<CouponProductScope>("all");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [productSearch, setProductSearch] = useState("");
   const [active, setActive] = useState(true);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -169,6 +174,9 @@ export function CouponManagementPanel({
     setExpiresAt("");
     setDescription("");
     setFirstOrderOnly(false);
+    setProductScope("all");
+    setSelectedProductIds([]);
+    setProductSearch("");
     setActive(true);
     setFormError("");
     setModalOpen(true);
@@ -185,10 +193,31 @@ export function CouponManagementPanel({
     setExpiresAt(toDateInputValue(c.expiresAt));
     setDescription(c.description || "");
     setFirstOrderOnly(Boolean(c.firstOrderOnly));
+    setProductScope(c.productScope || "all");
+    setSelectedProductIds(c.applicableProductIds || []);
+    setProductSearch("");
     setActive(c.active);
     setFormError("");
     setModalOpen(true);
   }
+
+  function toggleProductSelection(productId: string) {
+    setSelectedProductIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId]
+    );
+  }
+
+  const filteredModalProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.category || "").toLowerCase().includes(q)
+    );
+  }, [products, productSearch]);
 
   async function handleSaveCoupon(e: React.FormEvent) {
     e.preventDefault();
@@ -240,6 +269,15 @@ export function CouponManagementPanel({
       return;
     }
 
+    if (productScope !== "all" && selectedProductIds.length === 0) {
+      setFormError(
+        productScope === "selected"
+          ? "Please select at least 1 product this coupon applies to."
+          : "Please select at least 1 product to exclude from this coupon."
+      );
+      return;
+    }
+
     const now = new Date().toISOString();
     const existing = editingId ? coupons.find((c) => c.id === editingId) : null;
 
@@ -254,6 +292,8 @@ export function CouponManagementPanel({
       ...(expiresAt.trim() ? { expiresAt: expiresAt.trim() } : {}),
       ...(description.trim() ? { description: description.trim() } : {}),
       ...(firstOrderOnly ? { firstOrderOnly: true } : {}),
+      productScope,
+      applicableProductIds: productScope === "all" ? [] : selectedProductIds,
       active,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -478,6 +518,16 @@ export function CouponManagementPanel({
                           {c.firstOrderOnly && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[9.5px] font-semibold uppercase tracking-wide">
                               1st Order
+                            </span>
+                          )}
+                          {c.productScope === "selected" && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9.5px] font-semibold uppercase tracking-wide">
+                              {c.applicableProductIds?.length || 0} Selected
+                            </span>
+                          )}
+                          {c.productScope === "exclude" && (
+                            <span className="px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-700 text-[9.5px] font-semibold uppercase tracking-wide">
+                              Except {c.applicableProductIds?.length || 0}
                             </span>
                           )}
                         </div>
@@ -769,6 +819,121 @@ export function CouponManagementPanel({
                   placeholder="e.g. Flat 15% off on orders above ₹1,499"
                   className="w-full px-3 py-2 border border-neutral-300 rounded-lg"
                 />
+              </div>
+
+              {/* Product Applicability Scope */}
+              <div className="sm:col-span-2 pt-1 space-y-2">
+                <label className="block text-neutral-700 font-medium">
+                  Applicable Products *
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: "All Products" },
+                      { id: "selected", label: "Selected Products" },
+                      { id: "exclude", label: "Except Selected" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setProductScope(opt.id)}
+                      className={`py-2 px-2 rounded-lg border text-[11px] font-medium text-center cursor-pointer transition-colors ${
+                        productScope === opt.id
+                          ? "bg-[#211A16] text-white border-[#211A16]"
+                          : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {productScope !== "all" && (
+                  <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-neutral-700">
+                        {productScope === "selected"
+                          ? `Choose products eligible for this coupon (${selectedProductIds.length} selected)`
+                          : `Choose products to EXCLUDE from this coupon (${selectedProductIds.length} excluded)`}
+                      </span>
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedProductIds(products.map((p) => p.id))
+                          }
+                          className="text-[#211A16] underline cursor-pointer"
+                        >
+                          Select All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProductIds([])}
+                          className="text-neutral-500 underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={productSearch}
+                        onChange={(e) => setProductSearch(e.target.value)}
+                        placeholder="Search products..."
+                        className="w-full pl-8 pr-3 py-1.5 bg-white border border-neutral-300 rounded-md text-xs"
+                      />
+                    </div>
+
+                    {filteredModalProducts.length === 0 ? (
+                      <p className="text-[11px] text-neutral-500 text-center py-3">
+                        No products found.
+                      </p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+                        {filteredModalProducts.map((p) => {
+                          const checked = selectedProductIds.includes(p.id);
+                          return (
+                            <label
+                              key={p.id}
+                              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-md border cursor-pointer transition-colors ${
+                                checked
+                                  ? "bg-white border-[#211A16]"
+                                  : "bg-white/70 border-neutral-200 hover:bg-white"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleProductSelection(p.id)}
+                                className="w-3.5 h-3.5 accent-[#211A16] shrink-0"
+                              />
+                              {p.images?.[0] && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={p.images[0]}
+                                  alt={p.name}
+                                  className="w-7 h-8 rounded object-cover border border-neutral-200 shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[11.5px] font-medium text-[#211A16] truncate">
+                                  {p.name}
+                                </p>
+                                <p className="text-[10px] text-neutral-500">
+                                  {formatPrice(p.price)}
+                                </p>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <label className="sm:col-span-2 inline-flex items-center gap-2 pt-1 cursor-pointer select-none">

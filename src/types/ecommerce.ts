@@ -206,6 +206,8 @@ export interface PaymentRecord {
   updatedAt: string;
 }
 
+export type CouponProductScope = "all" | "selected" | "exclude";
+
 export interface Coupon {
   id: string;
   code: string;
@@ -216,6 +218,8 @@ export interface Coupon {
   usageLimit?: number;
   description?: string;
   firstOrderOnly?: boolean;
+  productScope?: CouponProductScope;
+  applicableProductIds?: string[];
   active: boolean;
   expiresAt?: string;
   createdAt?: string;

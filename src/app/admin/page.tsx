@@ -1740,6 +1740,7 @@ export default function AdminDashboardPage() {
             <CouponManagementPanel
               coupons={coupons}
               orders={orders}
+              products={products}
               onCouponsChanged={setCoupons}
               onRefreshStoreCoupons={refreshCoupons}
               onNotify={notify}
