@@ -1271,15 +1271,17 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {/* Available Offers with 1-Click Apply */}
-              {availableCoupons.length > 0 && (
+              {/* Available Offers with 1-Click Apply (only show coupons applicable to items in cart) */}
+              {availableCoupons.filter((c) => !c.productScopeBlocked).length > 0 && (
                 <div className="space-y-2">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5C5148] inline-flex items-center gap-1.5">
                     <Tag className="w-3 h-3 text-[#A98B5E]" />
                     Available Offers
                   </p>
                   <div className="space-y-2">
-                    {availableCoupons.map((c) => {
+                    {availableCoupons
+                      .filter((c) => !c.productScopeBlocked)
+                      .map((c) => {
                       const isApplied =
                         couponObj?.code.toUpperCase() === c.code.toUpperCase();
                       const remaining = Math.max(

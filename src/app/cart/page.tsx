@@ -19,11 +19,39 @@ export default function CartPage() {
       )
     : null;
 
-  const discount = couponObj
-    ? couponObj.type === "percentage"
-      ? Math.round((cartSubtotal * couponObj.value) / 100)
-      : couponObj.value
-    : 0;
+  const getEligibleSubtotal = (c: NonNullable<typeof couponObj>) => {
+    const scope = c.productScope || "all";
+    const ids = c.applicableProductIds || [];
+    const eligibleItems =
+      scope === "selected"
+        ? cart.filter((item) => ids.includes(item.productId))
+        : scope === "exclude"
+        ? cart.filter((item) => !ids.includes(item.productId))
+        : cart;
+    return {
+      eligibleItems,
+      eligibleSubtotal: eligibleItems.reduce(
+        (sum, item) => sum + item.price * item.quantity,
+        0
+      ),
+    };
+  };
+
+  const discount = (() => {
+    if (!couponObj) return 0;
+    const { eligibleItems, eligibleSubtotal } = getEligibleSubtotal(couponObj);
+    if (eligibleItems.length === 0) return 0;
+    if (couponObj.minOrderAmount && eligibleSubtotal < couponObj.minOrderAmount) {
+      return 0;
+    }
+    const raw =
+      couponObj.type === "percentage"
+        ? Math.round((eligibleSubtotal * couponObj.value) / 100)
+        : Math.min(eligibleSubtotal, couponObj.value);
+    return couponObj.type === "percentage" && couponObj.maxDiscount
+      ? Math.min(raw, couponObj.maxDiscount)
+      : raw;
+  })();
 
   const discountedSubtotal = Math.max(0, cartSubtotal - discount);
   const shippingCost = discountedSubtotal >= 1499 ? 0 : 50;
@@ -36,12 +64,31 @@ export default function CartPage() {
       (c) => c.code.toUpperCase() === couponInput.trim().toUpperCase() && c.active
     );
     if (!found) {
-      setCouponError("Invalid coupon code. Try WILD10 or FIRST200.");
+      setCouponError("Invalid or inactive coupon code.");
       return;
     }
-    if (found.minOrderAmount && cartSubtotal < found.minOrderAmount) {
+    if (found.expiresAt) {
+      const dt = new Date(found.expiresAt);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(found.expiresAt)) {
+        dt.setHours(23, 59, 59, 999);
+      }
+      if (dt.getTime() < Date.now()) {
+        setCouponError("This coupon has expired.");
+        return;
+      }
+    }
+    const { eligibleItems, eligibleSubtotal } = getEligibleSubtotal(found);
+    if (found.productScope && found.productScope !== "all" && eligibleItems.length === 0) {
       setCouponError(
-        `Minimum order of ${formatPrice(found.minOrderAmount)} required.`
+        found.productScope === "selected"
+          ? `"${found.code}" is valid only on selected products.`
+          : `"${found.code}" is not applicable to the products in your bag.`
+      );
+      return;
+    }
+    if (found.minOrderAmount && eligibleSubtotal < found.minOrderAmount) {
+      setCouponError(
+        `Minimum order of ${formatPrice(found.minOrderAmount)} required on eligible items.`
       );
       return;
     }

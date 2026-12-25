@@ -126,20 +126,34 @@ export function ProductDetailClient({
         )
       : 0;
 
-  // Compute all active, non-expired coupons dynamically
+  // Compute all active, non-expired coupons applicable to THIS product
   const activeCoupons = coupons
     .filter((c) => {
       if (!c.active) return false;
-      if (c.expiresAt && new Date(c.expiresAt).getTime() < Date.now()) return false;
+      if (c.expiresAt) {
+        const dt = new Date(c.expiresAt);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(c.expiresAt)) {
+          dt.setHours(23, 59, 59, 999);
+        }
+        if (dt.getTime() < Date.now()) return false;
+      }
+      const scope = c.productScope || "all";
+      const ids = c.applicableProductIds || [];
+      if (scope === "selected" && !ids.includes(product.id)) return false;
+      if (scope === "exclude" && ids.includes(product.id)) return false;
       return true;
     })
     .map((c) => {
       const minOrder = Number(c.minOrderAmount || 0);
       const eligibleNow = currentPrice >= minOrder;
-      const discountAmount =
+      const rawDiscount =
         c.type === "percentage"
           ? Math.round((currentPrice * c.value) / 100)
-          : c.value;
+          : Math.min(currentPrice, c.value);
+      const discountAmount =
+        c.type === "percentage" && c.maxDiscount
+          ? Math.min(rawDiscount, c.maxDiscount)
+          : rawDiscount;
       const effectivePrice = Math.max(1, currentPrice - discountAmount);
       return {
         ...c,
