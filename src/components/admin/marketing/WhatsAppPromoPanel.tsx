@@ -322,8 +322,8 @@ export function WhatsAppPromoPanel({
 
   const handleSend = async (isTest: boolean) => {
     setError("");
-    if (!message.trim() || !offerDetails.trim() || !couponCode.trim()) {
-      setError("Please fill in the Promo Message, Offer Details, and Promo Code.");
+    if (!message.trim() && !offerDetails.trim() && !couponCode.trim()) {
+      setError("Please fill in at least a Promo Message or Offer Details.");
       return;
     }
     if (isTest && testPhone.replace(/\D/g, "").length < 10) {
@@ -526,7 +526,7 @@ export function WhatsAppPromoPanel({
 
             <div>
               <label className="block text-[11px] font-medium text-[#5B4F46]">
-                Promo Message <span className="text-[#9A8C80]">(Variable {"{{2}}"})</span>
+                Promo Message <span className="text-[#9A8C80]">(Optional · Variable {"{{2}}"})</span>
               </label>
               <textarea
                 rows={3}
@@ -540,7 +540,7 @@ export function WhatsAppPromoPanel({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-[11px] font-medium text-[#5B4F46]">
-                  Offer Details <span className="text-[#9A8C80]">(Variable {"{{3}}"})</span>
+                  Offer Details <span className="text-[#9A8C80]">(Optional · Variable {"{{3}}"})</span>
                 </label>
                 <input
                   type="text"
@@ -553,7 +553,7 @@ export function WhatsAppPromoPanel({
 
               <div>
                 <label className="block text-[11px] font-medium text-[#5B4F46]">
-                  Promo / Coupon Code <span className="text-[#9A8C80]">(Variable {"{{4}}"})</span>
+                  Promo / Coupon Code <span className="text-[#9A8C80]">(Optional · Variable {"{{4}}"})</span>
                 </label>
                 <input
                   type="text"

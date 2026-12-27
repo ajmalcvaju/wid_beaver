@@ -218,6 +218,7 @@ export interface Coupon {
   usageLimit?: number;
   description?: string;
   firstOrderOnly?: boolean;
+  repeatCustomersOnly?: boolean;
   productScope?: CouponProductScope;
   applicableProductIds?: string[];
   active: boolean;
@@ -299,6 +300,12 @@ export interface WhatsAppNotificationSettings {
 export interface ProductCategoryOption {
   slug: string;
   name: string;
+  badge?: string;
+  description?: string;
+  image?: string;
+  href?: string;
+  showInHome?: boolean;
+  homeOrder?: 1 | 2 | 3 | 4;
 }
 
 export interface StoreSettings {

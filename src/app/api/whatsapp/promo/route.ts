@@ -43,15 +43,23 @@ export async function POST(req: Request) {
     const importedListName = String(body.importedListName || "").trim();
     const testPhone = String(body.testPhone || "").trim();
 
-    if (!message || !offerDetails || !couponCode) {
+    if (!message && !offerDetails && !couponCode) {
       return NextResponse.json(
-        { error: "Promo message, offer details, and coupon code are required." },
+        { error: "Please enter at least a promo message or offer details." },
         { status: 400 }
       );
     }
 
     const sanitizeParam = (val: string) =>
       val.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+
+    // Meta's approved template expects non-empty values for {{2}}, {{3}}, {{4}}
+    const resolvedMessage =
+      sanitizeParam(message) || "Check out our latest drop at wildbeaver.in!";
+    const resolvedOfferDetails =
+      sanitizeParam(offerDetails) || "Shop now at wildbeaver.in";
+    const resolvedCouponCode =
+      sanitizeParam(couponCode) || "No code needed";
 
     const defaultPromoImage =
       process.env.WHATSAPP_PROMO_DEFAULT_IMAGE_URL?.trim() ||
@@ -132,9 +140,9 @@ export async function POST(req: Request) {
           type: "body",
           parameters: [
             { type: "text", text: sanitizeParam(r.name) || "Friend" },
-            { type: "text", text: sanitizeParam(message) },
-            { type: "text", text: sanitizeParam(offerDetails) },
-            { type: "text", text: sanitizeParam(couponCode) },
+            { type: "text", text: resolvedMessage },
+            { type: "text", text: resolvedOfferDetails },
+            { type: "text", text: resolvedCouponCode },
           ],
         },
       ];

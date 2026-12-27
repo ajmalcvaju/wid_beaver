@@ -180,8 +180,17 @@ export function WhatsAppAuthCard() {
       setOtp("");
       setStep("otp");
     } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      const isTechnical =
+        !raw ||
+        raw.includes("{") ||
+        raw.includes("OAuthException") ||
+        raw.includes("API access") ||
+        raw.includes("Failed to fetch");
       setError(
-        err instanceof Error ? err.message : "Failed to send WhatsApp OTP."
+        isTechnical
+          ? "We're unable to send a WhatsApp verification code right now. Please try again in a few minutes or contact support@wildbeaver.in."
+          : raw
       );
     } finally {
       setLoading(false);
@@ -299,7 +308,7 @@ export function WhatsAppAuthCard() {
 
             {/* Error Banner */}
             {error && (
-              <div className="mt-4 px-3.5 py-3 rounded-xl bg-red-50 border border-red-200/80 text-[12px] text-red-700 leading-snug">
+              <div className="mt-4 px-3.5 py-3 rounded-xl bg-amber-50 border border-amber-200/90 text-[12px] text-amber-900 leading-relaxed break-words">
                 {error}
               </div>
             )}

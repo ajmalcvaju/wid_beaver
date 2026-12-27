@@ -67,7 +67,10 @@ async function sendWhatsAppOtpTemplate(toE164: string, otpCode: string) {
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`WhatsApp OTP delivery failed: ${errText.slice(0, 220)}`);
+    console.error("[whatsapp-otp] Meta Graph API delivery failed:", res.status, errText);
+    throw new Error(
+      "We're unable to send a WhatsApp verification code right now. Please try again in a few minutes or contact support@wildbeaver.in."
+    );
   }
 }
 

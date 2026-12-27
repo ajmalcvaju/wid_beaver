@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   LayoutDashboard,
+  LayoutGrid,
   Package,
   ShoppingCart,
   Tag,
@@ -138,6 +139,13 @@ const CouponManagementPanel = dynamic(
     ),
   { ssr: false, loading: panelLoading }
 );
+const CategoryManagementPanel = dynamic(
+  () =>
+    import("@/components/admin/categories/CategoryManagementPanel").then(
+      (mod) => mod.CategoryManagementPanel
+    ),
+  { ssr: false, loading: panelLoading }
+);
 import {
   fetchAuditLogsPage,
   fetchCustomersPage,
@@ -181,6 +189,7 @@ import type {
 type TabId =
   | "overview"
   | "products"
+  | "categories"
   | "banners"
   | "customers"
   | "orders"
@@ -1129,6 +1138,11 @@ export default function AdminDashboardPage() {
             },
             { id: "products" as const, label: "Products & Inventory", icon: Package },
             {
+              id: "categories" as const,
+              label: `Categories (${categories.length})`,
+              icon: LayoutGrid,
+            },
+            {
               id: "banners" as const,
               label: `Banner Management (${banners.length})`,
               icon: ImageIcon,
@@ -1743,6 +1757,15 @@ export default function AdminDashboardPage() {
               products={products}
               onCouponsChanged={setCoupons}
               onRefreshStoreCoupons={refreshCoupons}
+              onNotify={notify}
+            />
+          )}
+
+          {tab === "categories" && (
+            <CategoryManagementPanel
+              categories={categories}
+              products={products}
+              onSaveCategories={persistCategories}
               onNotify={notify}
             />
           )}

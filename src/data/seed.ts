@@ -78,9 +78,50 @@ export const SEED_COUPONS: Coupon[] = [
 export const SEED_REVIEWS: Review[] = [];
 
 export const DEFAULT_PRODUCT_CATEGORIES = [
-  { slug: "t-shirts", name: "Heavyweight T-Shirts" },
-  { slug: "oversized", name: "Oversized Tees" },
-  { slug: "combos", name: "Combo Packs" },
+  {
+    slug: "t-shirts",
+    name: "Heavyweight Tees",
+    badge: "240 GSM",
+    description:
+      "Structured 240 GSM 100% combed cotton crewnecks with dense ribbed collars and bold monochrome marks.",
+    image: "/images/products/untamed-black.jpg",
+    href: "/shop/t-shirts",
+    showInHome: true,
+    homeOrder: 1 as const,
+  },
+  {
+    slug: "oversized",
+    name: "Oversized Tees",
+    badge: "260 GSM",
+    description:
+      "Relaxed drop-shoulder 260 GSM silhouettes engineered for effortless modern drape and lasting shape.",
+    image: "/images/products/invicto-charcoal.jpg",
+    href: "/shop/oversized",
+    showInHome: true,
+    homeOrder: 2 as const,
+  },
+  {
+    slug: "new-arrivals",
+    name: "Graphic & New Drops",
+    badge: "LIMITED",
+    description:
+      "Fresh untamed ridge prints, sun-washed tones, and signature WildBeaver back artwork.",
+    image: "/images/products/ombre-sand.jpg",
+    href: "/collections/new-arrivals",
+    showInHome: true,
+    homeOrder: 3 as const,
+  },
+  {
+    slug: "combos",
+    name: "Combo Packs",
+    badge: "VALUE SETS",
+    description:
+      "Curated 2-pack and 3-pack monochrome heavyweight bundles built to upgrade your daily rotation.",
+    image: "/images/products/ridge-white.jpg",
+    href: "/shop/combos",
+    showInHome: true,
+    homeOrder: 4 as const,
+  },
 ];
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {

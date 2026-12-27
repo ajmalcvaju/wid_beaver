@@ -283,6 +283,9 @@ export default function CheckoutPage() {
     .map((c) => {
       const minOrder = Number(c.minOrderAmount || 0);
       const firstOrderBlocked = Boolean(c.firstOrderOnly && hasPreviousOrders);
+      const repeatCustomerBlocked = Boolean(
+        c.repeatCustomersOnly && !hasPreviousOrders
+      );
       const scope = c.productScope || "all";
       const targetIds = c.applicableProductIds || [];
       const eligibleItems =
@@ -300,6 +303,7 @@ export default function CheckoutPage() {
       const eligible =
         eligibleSubtotal >= minOrder &&
         !firstOrderBlocked &&
+        !repeatCustomerBlocked &&
         !productScopeBlocked;
       const rawSavings =
         c.type === "percentage"
@@ -313,6 +317,7 @@ export default function CheckoutPage() {
         ...c,
         minOrder,
         firstOrderBlocked,
+        repeatCustomerBlocked,
         productScopeBlocked,
         eligibleSubtotal,
         eligibleItemCount: eligibleItems.length,
@@ -1279,6 +1284,13 @@ export default function CheckoutPage() {
                       setCouponError(`"${code}" is valid only on your first order.`);
                       return;
                     }
+                    if (found.repeatCustomerBlocked) {
+                      setAppliedCode(null);
+                      setCouponError(
+                        `"${code}" is exclusive to returning customers with a previous order.`
+                      );
+                      return;
+                    }
                     if (found.productScopeBlocked) {
                       setAppliedCode(null);
                       setCouponError(
@@ -1376,6 +1388,11 @@ export default function CheckoutPage() {
                                   1st Order Only
                                 </span>
                               )}
+                              {c.repeatCustomersOnly && (
+                                <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 text-[9px] font-semibold uppercase">
+                                  Repeat Customers
+                                </span>
+                              )}
                               {c.productScope === "selected" && (
                                 <span className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 text-[9px] font-semibold uppercase">
                                   Selected Products
@@ -1390,6 +1407,8 @@ export default function CheckoutPage() {
                             <p className="mt-1 text-[10.5px] text-[#6B5F56]">
                               {c.firstOrderBlocked
                                 ? "Valid only on your first order"
+                                : c.repeatCustomerBlocked
+                                ? "Exclusive to returning customers with a previous order"
                                 : c.productScopeBlocked
                                 ? c.productScope === "selected"
                                   ? "Valid only on selected products"

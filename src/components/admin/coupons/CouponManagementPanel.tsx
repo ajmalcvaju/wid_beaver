@@ -89,6 +89,7 @@ export function CouponManagementPanel({
   const [expiresAt, setExpiresAt] = useState("");
   const [description, setDescription] = useState("");
   const [firstOrderOnly, setFirstOrderOnly] = useState(false);
+  const [repeatCustomersOnly, setRepeatCustomersOnly] = useState(false);
   const [productScope, setProductScope] = useState<CouponProductScope>("all");
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [productSearch, setProductSearch] = useState("");
@@ -174,6 +175,7 @@ export function CouponManagementPanel({
     setExpiresAt("");
     setDescription("");
     setFirstOrderOnly(false);
+    setRepeatCustomersOnly(false);
     setProductScope("all");
     setSelectedProductIds([]);
     setProductSearch("");
@@ -193,6 +195,7 @@ export function CouponManagementPanel({
     setExpiresAt(toDateInputValue(c.expiresAt));
     setDescription(c.description || "");
     setFirstOrderOnly(Boolean(c.firstOrderOnly));
+    setRepeatCustomersOnly(Boolean(c.repeatCustomersOnly));
     setProductScope(c.productScope || "all");
     setSelectedProductIds(c.applicableProductIds || []);
     setProductSearch("");
@@ -292,6 +295,7 @@ export function CouponManagementPanel({
       ...(expiresAt.trim() ? { expiresAt: expiresAt.trim() } : {}),
       ...(description.trim() ? { description: description.trim() } : {}),
       ...(firstOrderOnly ? { firstOrderOnly: true } : {}),
+      ...(repeatCustomersOnly ? { repeatCustomersOnly: true } : {}),
       productScope,
       applicableProductIds: productScope === "all" ? [] : selectedProductIds,
       active,
@@ -518,6 +522,11 @@ export function CouponManagementPanel({
                           {c.firstOrderOnly && (
                             <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[9.5px] font-semibold uppercase tracking-wide">
                               1st Order
+                            </span>
+                          )}
+                          {c.repeatCustomersOnly && (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-purple-800 text-[9.5px] font-semibold uppercase tracking-wide">
+                              Repeat Customers
                             </span>
                           )}
                           {c.productScope === "selected" && (
@@ -940,11 +949,31 @@ export function CouponManagementPanel({
                 <input
                   type="checkbox"
                   checked={firstOrderOnly}
-                  onChange={(e) => setFirstOrderOnly(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFirstOrderOnly(checked);
+                    if (checked) setRepeatCustomersOnly(false);
+                  }}
                   className="w-4 h-4 accent-[#211A16]"
                 />
                 <span className="font-medium text-neutral-800">
                   Available only for first order (new customers with 0 previous orders)
+                </span>
+              </label>
+
+              <label className="sm:col-span-2 inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={repeatCustomersOnly}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRepeatCustomersOnly(checked);
+                    if (checked) setFirstOrderOnly(false);
+                  }}
+                  className="w-4 h-4 accent-[#211A16]"
+                />
+                <span className="font-medium text-neutral-800">
+                  Available only for previously purchased customers (repeat customers with 1+ orders)
                 </span>
               </label>
 
