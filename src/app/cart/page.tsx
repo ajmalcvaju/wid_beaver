@@ -1,17 +1,44 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { Minus, Plus, Trash2, Tag } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { fetchOrders } from "@/lib/firebase/firestore";
 import { formatPrice } from "@/lib/format";
 
 export default function CartPage() {
-  const { cart, cartSubtotal, updateQuantity, removeFromCart, coupons } = useStore();
+  const { cart, cartSubtotal, updateQuantity, removeFromCart, coupons, user } = useStore();
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState("");
+  const [hasPreviousOrders, setHasPreviousOrders] = useState(false);
+
+  useEffect(() => {
+    if (!user || user.role === "admin") {
+      setHasPreviousOrders(false);
+      return;
+    }
+    let active = true;
+    fetchOrders(user.uid)
+      .then((list) => {
+        if (!active) return;
+        const priorPurchased = list.some(
+          (o) =>
+            o.status !== "pending" &&
+            o.status !== "cancelled" &&
+            o.status !== "payment_failed"
+        );
+        setHasPreviousOrders(priorPurchased);
+      })
+      .catch(() => {
+        if (active) setHasPreviousOrders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const couponObj = appliedCoupon
     ? coupons.find(
@@ -78,6 +105,16 @@ export default function CartPage() {
       }
     }
     const { eligibleItems, eligibleSubtotal } = getEligibleSubtotal(found);
+    if (found.firstOrderOnly && hasPreviousOrders) {
+      setCouponError(`"${found.code}" is valid only on your first order.`);
+      return;
+    }
+    if (found.repeatCustomersOnly && !hasPreviousOrders) {
+      setCouponError(
+        `"${found.code}" is exclusive to returning customers with a previous order.`
+      );
+      return;
+    }
     if (found.productScope && found.productScope !== "all" && eligibleItems.length === 0) {
       setCouponError(
         found.productScope === "selected"

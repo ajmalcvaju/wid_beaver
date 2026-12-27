@@ -86,9 +86,7 @@ export default function CheckoutPage() {
   const [stateName, setStateName] = useState(user?.state || "");
   const [postalCode, setPostalCode] = useState(user?.pinCode || "");
   const [addressType, setAddressType] = useState<"Home" | "Office" | "Other">("Home");
-  const [paymentMethod, setPaymentMethod] = useState<"cod" | "online">(
-    settings.codEnabled ? "cod" : "online"
-  );
+  const [paymentMethod, setPaymentMethod] = useState<"cod" | "online">("online");
   const [couponCode, setCouponCode] = useState("");
   const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [couponError, setCouponError] = useState("");
@@ -258,7 +256,10 @@ export default function CheckoutPage() {
       .then((list) => {
         if (!active) return;
         const priorValid = list.some(
-          (o) => o.status !== "cancelled" && o.status !== "payment_failed"
+          (o) =>
+            o.status !== "pending" &&
+            o.status !== "cancelled" &&
+            o.status !== "payment_failed"
         );
         setHasPreviousOrders(priorValid);
       })
@@ -1185,24 +1186,6 @@ export default function CheckoutPage() {
                   <input
                     type="radio"
                     name="payment"
-                    checked={paymentMethod === "cod"}
-                    onChange={() => setPaymentMethod("cod")}
-                    className="mt-1 accent-[#211A16]"
-                  />
-                  <div>
-                    <p className="text-[13px] font-medium text-[#211A16]">
-                      Cash on Delivery (COD)
-                    </p>
-                    <p className="text-[11.5px] text-[#6B5F56]">
-                      Pay in cash or UPI upon delivery anywhere in India.
-                    </p>
-                  </div>
-                </label>
-
-                <label className="flex items-start gap-3 p-4 bg-[#FFFFFF] border border-[#D8CFC4] cursor-pointer">
-                  <input
-                    type="radio"
-                    name="payment"
                     checked={paymentMethod === "online"}
                     onChange={() => setPaymentMethod("online")}
                     className="mt-1 accent-[#211A16]"
@@ -1213,6 +1196,24 @@ export default function CheckoutPage() {
                     </p>
                     <p className="text-[11.5px] text-[#6B5F56]">
                       Pay securely via UPI, Credit/Debit Cards, or NetBanking powered by Razorpay.
+                    </p>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-3 p-4 bg-[#FFFFFF] border border-[#D8CFC4] cursor-pointer">
+                  <input
+                    type="radio"
+                    name="payment"
+                    checked={paymentMethod === "cod"}
+                    onChange={() => setPaymentMethod("cod")}
+                    className="mt-1 accent-[#211A16]"
+                  />
+                  <div>
+                    <p className="text-[13px] font-medium text-[#211A16]">
+                      Cash on Delivery (COD)
+                    </p>
+                    <p className="text-[11.5px] text-[#6B5F56]">
+                      Pay in cash or UPI upon delivery anywhere in India.
                     </p>
                   </div>
                 </label>
@@ -1347,8 +1348,13 @@ export default function CheckoutPage() {
                 </div>
               )}
 
-              {/* Available Offers with 1-Click Apply (only show coupons applicable to items in cart) */}
-              {availableCoupons.filter((c) => !c.productScopeBlocked).length > 0 && (
+              {/* Available Offers with 1-Click Apply (only show coupons applicable to this customer & cart) */}
+              {availableCoupons.filter(
+                (c) =>
+                  !c.productScopeBlocked &&
+                  !c.firstOrderBlocked &&
+                  !c.repeatCustomerBlocked
+              ).length > 0 && (
                 <div className="space-y-2">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#5C5148] inline-flex items-center gap-1.5">
                     <Tag className="w-3 h-3 text-[#A98B5E]" />
@@ -1356,7 +1362,12 @@ export default function CheckoutPage() {
                   </p>
                   <div className="space-y-2">
                     {availableCoupons
-                      .filter((c) => !c.productScopeBlocked)
+                      .filter(
+                        (c) =>
+                          !c.productScopeBlocked &&
+                          !c.firstOrderBlocked &&
+                          !c.repeatCustomerBlocked
+                      )
                       .map((c) => {
                       const isApplied =
                         couponObj?.code.toUpperCase() === c.code.toUpperCase();

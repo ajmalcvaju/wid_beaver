@@ -321,10 +321,16 @@ export async function fetchOrders(userId?: string): Promise<Order[]> {
         try {
           const ref = collection(db, "orders");
           const q = userId
-            ? query(ref, where("userId", "==", userId), orderBy("createdAt", "desc"), limit(50))
+            ? query(ref, where("userId", "==", userId), limit(50))
             : query(ref, orderBy("createdAt", "desc"), limit(100));
           const snap = await getDocs(q);
-          return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, "id">) }));
+          const rows = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Order, "id">),
+          }));
+          return rows.sort((a, b) =>
+            (b.createdAt || "").localeCompare(a.createdAt || "")
+          );
         } catch {
           // fallback
         }

@@ -24,6 +24,7 @@ import {
 import type { Product, Review, TeeSize } from "@/types/ecommerce";
 import { SIZE_CHART } from "@/data/seed";
 import { useStore } from "@/context/StoreContext";
+import { fetchOrders } from "@/lib/firebase/firestore";
 import { formatPrice } from "@/lib/format";
 import { ProductCard } from "@/components/products/ProductCard";
 import { ProductImageLightbox } from "@/components/products/ProductImageLightbox";
@@ -50,7 +51,33 @@ export function ProductDetailClient({
   relatedProducts: initialRelated,
 }: ProductDetailClientProps) {
   const router = useRouter();
-  const { addToCart, products, coupons, cartSubtotal } = useStore();
+  const { addToCart, products, coupons, cartSubtotal, user } = useStore();
+  const [hasPreviousOrders, setHasPreviousOrders] = useState(false);
+
+  useEffect(() => {
+    if (!user || user.role === "admin") {
+      setHasPreviousOrders(false);
+      return;
+    }
+    let active = true;
+    fetchOrders(user.uid)
+      .then((list) => {
+        if (!active) return;
+        const priorPurchased = list.some(
+          (o) =>
+            o.status !== "pending" &&
+            o.status !== "cancelled" &&
+            o.status !== "payment_failed"
+        );
+        setHasPreviousOrders(priorPurchased);
+      })
+      .catch(() => {
+        if (active) setHasPreviousOrders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   const product =
     products.find((p) => p.id === initialProduct.id || p.slug === initialProduct.slug) ||
@@ -141,6 +168,8 @@ export function ProductDetailClient({
       const ids = c.applicableProductIds || [];
       if (scope === "selected" && !ids.includes(product.id)) return false;
       if (scope === "exclude" && ids.includes(product.id)) return false;
+      if (c.firstOrderOnly && hasPreviousOrders) return false;
+      if (c.repeatCustomersOnly && !hasPreviousOrders) return false;
       return true;
     })
     .map((c) => {
