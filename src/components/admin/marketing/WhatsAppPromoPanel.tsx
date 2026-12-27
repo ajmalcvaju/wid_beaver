@@ -989,14 +989,7 @@ export function WhatsAppPromoPanel({
                       </p>
                     </div>
                   )}
-                  <p className="pt-1">
-                    Explore the latest heavyweight collection at WildBeaver before this
-                    offer ends!
-                  </p>
-                  <div className="flex items-end justify-between pt-1">
-                    <span className="text-[11px] text-[#667781]">
-                      WildBeaver — Built Wild Live Free
-                    </span>
+                  <div className="flex justify-end pt-1">
                     <span className="text-[10px] text-[#667781]">Just now</span>
                   </div>
                 </div>
