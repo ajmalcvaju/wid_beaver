@@ -132,7 +132,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   heroHeadlineLine2: "LIVE FREE",
   heroSubtitle: "Rugged Outdoor Tees. Untamed Spirit.",
   announcementText: "FREE SHIPPING ON ORDERS ₹1,499 & ABOVE",
-  productCategories: DEFAULT_PRODUCT_CATEGORIES,
+  productCategories: [],
   codEnabled: true,
   freeShippingThreshold: 1499,
   flatShippingRate: 50,

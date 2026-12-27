@@ -522,10 +522,12 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
 }
 
 export async function saveStoreSettings(settings: StoreSettings): Promise<void> {
+  const cleanSettings = JSON.parse(JSON.stringify(settings)) as StoreSettings;
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, "settings", "storefront"), settings, { merge: true });
+    await setDoc(doc(db, "settings", "storefront"), cleanSettings, { merge: true });
   }
-  writeLocal(LOCAL_SETTINGS_KEY, settings);
+  invalidateMem("settings:");
+  writeLocal(LOCAL_SETTINGS_KEY, cleanSettings);
 }
 
 export async function subscribeNewsletter(email: string): Promise<void> {

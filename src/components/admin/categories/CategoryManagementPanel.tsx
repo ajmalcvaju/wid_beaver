@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import type { Product, ProductCategoryOption } from "@/types/ecommerce";
 import { uploadMediaAsset } from "@/lib/firebase/storage";
-import { DEFAULT_PRODUCT_CATEGORIES } from "@/data/seed";
 
 interface CategoryManagementPanelProps {
   categories: ProductCategoryOption[];
@@ -72,23 +71,17 @@ export function CategoryManagementPanel({
     null
   );
 
-  // Merge missing default metadata for legacy categories that only had { slug, name }
+  // Use strictly the categories stored in Firestore (no static fallback copy/images)
   const normalizedCategories = useMemo(() => {
-    const defaultBySlug = new Map(
-      DEFAULT_PRODUCT_CATEGORIES.map((d) => [d.slug, d])
-    );
-    return categories.map((c) => {
-      const def = defaultBySlug.get(c.slug);
-      return {
-        ...c,
-        badge: c.badge ?? def?.badge ?? "",
-        description: c.description ?? def?.description ?? "",
-        image: c.image ?? def?.image ?? "",
-        href: c.href ?? def?.href ?? `/shop/${c.slug}`,
-        showInHome: c.showInHome ?? false,
-        homeOrder: c.homeOrder,
-      };
-    });
+    return categories.map((c) => ({
+      ...c,
+      badge: c.badge ?? "",
+      description: c.description ?? "",
+      image: c.image ?? "",
+      href: c.href ?? `/shop/${c.slug}`,
+      showInHome: Boolean(c.showInHome),
+      ...(c.homeOrder ? { homeOrder: c.homeOrder } : {}),
+    }));
   }, [categories]);
 
   const productCountBySlug = useMemo(() => {

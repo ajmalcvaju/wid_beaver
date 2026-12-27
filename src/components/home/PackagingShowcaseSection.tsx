@@ -5,43 +5,29 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { SITE_CONFIG } from "@/config/site";
 import { useStore } from "@/context/StoreContext";
-import { DEFAULT_PRODUCT_CATEGORIES } from "@/data/seed";
 
 export function PackagingShowcaseSection() {
   const { packagingShowcase } = SITE_CONFIG;
   const { settings } = useStore();
 
-  const rawCategories =
-    settings?.productCategories && settings.productCategories.length > 0
-      ? settings.productCategories
-      : DEFAULT_PRODUCT_CATEGORIES;
+  const dbCategories = Array.isArray(settings?.productCategories)
+    ? settings.productCategories
+    : [];
 
-  // Check if admin has explicitly configured showInHome flags
-  const hasExplicitHomeConfig = rawCategories.some(
-    (c) => typeof c.showInHome === "boolean"
-  );
+  const homeItems = dbCategories
+    .filter((c) => Boolean(c.showInHome))
+    .sort((a, b) => (a.homeOrder || 99) - (b.homeOrder || 99))
+    .slice(0, 4)
+    .map((c) => ({
+      slug: c.slug,
+      title: c.name,
+      badge: c.badge || "",
+      description: c.description || "",
+      image: c.image || "",
+      href: c.href || `/shop/${c.slug}`,
+    }));
 
-  const defaultBySlug = new Map(
-    DEFAULT_PRODUCT_CATEGORIES.map((d) => [d.slug, d])
-  );
-
-  const homeItems = hasExplicitHomeConfig
-    ? rawCategories
-        .filter((c) => c.showInHome)
-        .sort((a, b) => (a.homeOrder || 99) - (b.homeOrder || 99))
-        .slice(0, 4)
-        .map((c) => {
-          const def = defaultBySlug.get(c.slug);
-          return {
-            title: c.name,
-            badge: c.badge ?? def?.badge ?? "",
-            description: c.description ?? def?.description ?? "",
-            image: c.image || def?.image || "/images/products/untamed-black.jpg",
-            href: c.href || def?.href || `/shop/${c.slug}`,
-          };
-        })
-    : packagingShowcase.items;
-
+  // Render strictly from database — hide section if no categories are set to Show in Home
   if (homeItems.length === 0) return null;
 
   const gridColsClass =
@@ -78,23 +64,29 @@ export function PackagingShowcaseSection() {
           </p>
         </div>
 
-        {/* Dynamic T-Shirt Category Cards (Admin Slots 1–4) */}
+        {/* Dynamic T-Shirt Category Cards (Fetched from Firestore, Slots 1–4) */}
         <div className={`mt-11 grid ${gridColsClass} gap-6`}>
           {homeItems.map((item) => (
             <Link
-              key={item.title + item.href}
+              key={item.slug}
               href={item.href}
               className="group rounded-2xl bg-[#EAE3DA] border border-[#E2D9CE] p-3.5 pb-6 shadow-[0_2px_10px_rgba(33,26,22,0.03)] hover:shadow-[0_14px_32px_rgba(33,26,22,0.09)] hover:border-[#CBBFB0] transition-all duration-300 flex flex-col"
             >
               <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#DDD4C8]">
-                <Image
-                  src={item.image}
-                  alt={`WildBeaver ${item.title}`}
-                  fill
-                  quality={80}
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                  className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
-                />
+                {item.image ? (
+                  <Image
+                    src={item.image}
+                    alt={`WildBeaver ${item.title}`}
+                    fill
+                    quality={80}
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    className="object-cover object-center transition-transform duration-500 ease-out group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-[11px] uppercase tracking-[0.16em] text-[#6B5F56]">
+                    {item.title}
+                  </div>
+                )}
                 {item.badge && (
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#211A16]/85 backdrop-blur-xs text-[#F8F5F0] text-[9.5px] font-semibold tracking-[0.14em] uppercase">
                     {item.badge}
