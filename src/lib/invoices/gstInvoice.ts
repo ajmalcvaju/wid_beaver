@@ -13,6 +13,7 @@ export function openGstInvoicePrintView(order: Order, settings?: StoreSettings) 
   const businessAddress =
     settings?.businessAddress ||
     "1st Floor, 17/373 A (New No.-20/586), Kolakkattil Building, Parambil Bazar, Poloor West, Kozhikode, Kerala 673012";
+  const businessPhone = "+91 99473 66977";
   const hsn = settings?.hsnCode || "6109";
 
   const netMerch = Math.max(0, order.subtotal - (order.discount || 0));
@@ -73,7 +74,7 @@ export function openGstInvoicePrintView(order: Order, settings?: StoreSettings) 
         <div class="muted">
           <strong>${legalName}</strong> · GSTIN: ${gstin}<br/>
           ${businessAddress}<br/>
-          support@wildbeaver.in · https://wildbeaver.in
+          Phone: ${businessPhone} · support@wildbeaver.in · https://wildbeaver.in
         </div>
       </div>
       <div style="text-align:right;">

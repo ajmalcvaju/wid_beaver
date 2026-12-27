@@ -7,11 +7,11 @@ export const SITE_CONFIG = {
     "WildBeaver is a rugged heavyweight T-shirt brand with an untamed outdoor spirit. Bold monochrome chest prints, back graphics, and woven tags crafted to last.",
   url: process.env.NEXT_PUBLIC_SITE_URL || "https://wildbeaver.in",
   email: "support@wildbeaver.in",
-  phone: "+91 98765 43210",
+  phone: "+91 99473 66977",
   socials: {
     instagram: "https://instagram.com/wildbeaver.in",
     facebook: "https://facebook.com/wildbeaver.in",
-    whatsapp: "https://wa.me/919876543210",
+    whatsapp: "https://wa.me/919947366977",
   },
   currency: "INR",
   currencySymbol: "₹",

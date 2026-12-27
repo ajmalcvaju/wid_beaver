@@ -409,7 +409,7 @@ export function BannerCollectionRenderer({
   if (banners.length === 0) return null;
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full">
       {/* Carousel Group */}
       {carouselBanners.length > 0 && (
         <section
