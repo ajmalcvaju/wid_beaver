@@ -18,7 +18,9 @@ export async function POST(req: Request) {
     const accessToken = process.env.WHATSAPP_ACCESS_TOKEN;
     const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
     const apiVersion = process.env.WHATSAPP_API_VERSION || "v25.0";
-    const templateName = process.env.WHATSAPP_PROMO_TEMPLATE_NAME || "wildbeaver_promo_offer";
+    const promoTemplateName = process.env.WHATSAPP_PROMO_TEMPLATE_NAME || "wildbeaver_promo_offer";
+    const simpleTemplateName =
+      process.env.WHATSAPP_SIMPLE_PROMO_TEMPLATE_NAME || "wildbeaver_announcement";
     const templateLang = process.env.WHATSAPP_PROMO_TEMPLATE_LANG || "en_US";
 
     if (!accessToken || !phoneNumberId) {
@@ -33,6 +35,8 @@ export async function POST(req: Request) {
     const message = String(body.message || "").trim();
     const offerDetails = String(body.offerDetails || "").trim();
     const couponCode = String(body.couponCode || "").trim();
+    const includeOfferSection = body.includeOfferSection !== false;
+    const templateName = includeOfferSection ? promoTemplateName : simpleTemplateName;
     const audience = String(body.audience || "all");
     const customerIds: string[] = Array.isArray(body.customerIds)
       ? body.customerIds.map(String)
@@ -43,9 +47,15 @@ export async function POST(req: Request) {
     const importedListName = String(body.importedListName || "").trim();
     const testPhone = String(body.testPhone || "").trim();
 
-    if (!message && !offerDetails && !couponCode) {
+    if (includeOfferSection && !message && !offerDetails && !couponCode) {
       return NextResponse.json(
         { error: "Please enter at least a promo message or offer details." },
+        { status: 400 }
+      );
+    }
+    if (!includeOfferSection && !message) {
+      return NextResponse.json(
+        { error: "Please enter a promo message." },
         { status: 400 }
       );
     }
@@ -130,7 +140,18 @@ export async function POST(req: Request) {
     const errors: string[] = [];
 
     for (const r of recipients) {
-      // Meta template `wildbeaver_promo_offer` requires a HEADER IMAGE parameter
+      const bodyParameters = includeOfferSection
+        ? [
+            { type: "text", text: sanitizeParam(r.name) || "Friend" },
+            { type: "text", text: resolvedMessage },
+            { type: "text", text: resolvedOfferDetails },
+            { type: "text", text: resolvedCouponCode },
+          ]
+        : [
+            { type: "text", text: sanitizeParam(r.name) || "Friend" },
+            { type: "text", text: resolvedMessage },
+          ];
+
       const components: Array<Record<string, unknown>> = [
         {
           type: "header",
@@ -138,12 +159,7 @@ export async function POST(req: Request) {
         },
         {
           type: "body",
-          parameters: [
-            { type: "text", text: sanitizeParam(r.name) || "Friend" },
-            { type: "text", text: resolvedMessage },
-            { type: "text", text: resolvedOfferDetails },
-            { type: "text", text: resolvedCouponCode },
-          ],
+          parameters: bodyParameters,
         },
       ];
 

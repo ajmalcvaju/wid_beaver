@@ -59,6 +59,7 @@ export function WhatsAppPromoPanel({
   );
   const [offerDetails, setOfferDetails] = useState("Flat 20% OFF on orders above ₹1,499");
   const [couponCode, setCouponCode] = useState(coupons[0]?.code || "WILD20");
+  const [includeOfferSection, setIncludeOfferSection] = useState(true);
 
   // Audience state
   const [audience, setAudience] = useState<Exclude<PromoAudience, "test">>("all");
@@ -322,7 +323,11 @@ export function WhatsAppPromoPanel({
 
   const handleSend = async (isTest: boolean) => {
     setError("");
-    if (!message.trim() && !offerDetails.trim() && !couponCode.trim()) {
+    if (!includeOfferSection && !message.trim()) {
+      setError("Please fill in the Promo Message.");
+      return;
+    }
+    if (includeOfferSection && !message.trim() && !offerDetails.trim() && !couponCode.trim()) {
       setError("Please fill in at least a Promo Message or Offer Details.");
       return;
     }
@@ -347,8 +352,9 @@ export function WhatsAppPromoPanel({
         {
           imageUrl: imageUrl.trim() || undefined,
           message: message.trim(),
-          offerDetails: offerDetails.trim(),
-          couponCode: couponCode.trim().toUpperCase(),
+          offerDetails: includeOfferSection ? offerDetails.trim() : "",
+          couponCode: includeOfferSection ? couponCode.trim().toUpperCase() : "",
+          includeOfferSection,
           audience,
           customerIds: audience === "selected" ? selectedIds : undefined,
           customRecipients:
@@ -537,57 +543,89 @@ export function WhatsAppPromoPanel({
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="rounded-lg border border-[#E5DED4] bg-[#FAF8F5] px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-[#5B4F46]">
-                  Offer Details <span className="text-[#9A8C80]">(Optional · Variable {"{{3}}"})</span>
-                </label>
-                <input
-                  type="text"
-                  value={offerDetails}
-                  onChange={(e) => setOfferDetails(e.target.value)}
-                  placeholder="e.g. Flat 20% OFF on orders above ₹1,499"
-                  className="mt-1.5 w-full rounded-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 text-xs text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
-                />
+                <p className="text-[11.5px] font-semibold text-[#211A16]">
+                  Show Offer Details &amp; Promo Code
+                </p>
+                <p className="text-[10.5px] text-[#7A6B5F]">
+                  {includeOfferSection
+                    ? "Includes Offer Details & Promo Code lines in the WhatsApp message."
+                    : "Hidden — sends only Banner Image + Message (uses wildbeaver_announcement template)."}
+                </p>
               </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-[#5B4F46]">
-                  Promo / Coupon Code <span className="text-[#9A8C80]">(Optional · Variable {"{{4}}"})</span>
-                </label>
-                <input
-                  type="text"
-                  value={couponCode}
-                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. WILD20"
-                  className="mt-1.5 w-full rounded-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 font-mono text-xs uppercase text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeOfferSection}
+                onClick={() => setIncludeOfferSection((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  includeOfferSection ? "bg-[#211A16]" : "bg-[#D2C7BA]"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    includeOfferSection ? "translate-x-6" : "translate-x-1"
+                  }`}
                 />
-              </div>
+              </button>
             </div>
 
-            {coupons.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[10px] font-medium uppercase tracking-wider text-[#8B7D70]">
-                  Quick fill coupon:
-                </span>
-                {coupons.slice(0, 6).map((c) => (
-                  <button
-                    key={c.code}
-                    type="button"
-                    onClick={() => {
-                      setCouponCode(c.code);
-                      setOfferDetails(
-                        c.type === "percentage"
-                          ? `Flat ${c.value}% OFF at WildBeaver`
-                          : `Flat ₹${c.value} OFF at WildBeaver`
-                      );
-                    }}
-                    className="rounded-full border border-[#E0D7CB] bg-[#FAF8F5] px-2.5 py-0.5 text-[10px] font-semibold text-[#211A16] transition hover:border-[#A98B5E] hover:bg-[#F1E8DC]"
-                  >
-                    {c.code}
-                  </button>
-                ))}
-              </div>
+            {includeOfferSection && (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#5B4F46]">
+                      Offer Details <span className="text-[#9A8C80]">(Optional · Variable {"{{3}}"})</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={offerDetails}
+                      onChange={(e) => setOfferDetails(e.target.value)}
+                      placeholder="e.g. Flat 20% OFF on orders above ₹1,499"
+                      className="mt-1.5 w-full rounded-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 text-xs text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#5B4F46]">
+                      Promo / Coupon Code <span className="text-[#9A8C80]">(Optional · Variable {"{{4}}"})</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. WILD20"
+                      className="mt-1.5 w-full rounded-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 font-mono text-xs uppercase text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {coupons.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-[#8B7D70]">
+                      Quick fill coupon:
+                    </span>
+                    {coupons.slice(0, 6).map((c) => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        onClick={() => {
+                          setCouponCode(c.code);
+                          setOfferDetails(
+                            c.type === "percentage"
+                              ? `Flat ${c.value}% OFF at WildBeaver`
+                              : `Flat ₹${c.value} OFF at WildBeaver`
+                          );
+                        }}
+                        className="rounded-full border border-[#E0D7CB] bg-[#FAF8F5] px-2.5 py-0.5 text-[10px] font-semibold text-[#211A16] transition hover:border-[#A98B5E] hover:bg-[#F1E8DC]"
+                      >
+                        {c.code}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -937,18 +975,20 @@ export function WhatsAppPromoPanel({
                   <p className="whitespace-pre-line">
                     {message || "Your custom promo message appears here..."}
                   </p>
-                  <div className="space-y-0.5 pt-1">
-                    <p>
-                      Offer Details:{" "}
-                      <span className="font-semibold">
-                        {offerDetails || "Flat 20% OFF"}
-                      </span>
-                    </p>
-                    <p>
-                      Promo Code:{" "}
-                      <span className="font-semibold">{couponCode || "WILD20"}</span>
-                    </p>
-                  </div>
+                  {includeOfferSection && (
+                    <div className="space-y-0.5 pt-1">
+                      <p>
+                        Offer Details:{" "}
+                        <span className="font-semibold">
+                          {offerDetails || "Flat 20% OFF"}
+                        </span>
+                      </p>
+                      <p>
+                        Promo Code:{" "}
+                        <span className="font-semibold">{couponCode || "WILD20"}</span>
+                      </p>
+                    </div>
+                  )}
                   <p className="pt-1">
                     Explore the latest heavyweight collection at WildBeaver before this
                     offer ends!

@@ -53,6 +53,7 @@ export interface SendWhatsAppPromoInput {
   message: string;
   offerDetails: string;
   couponCode: string;
+  includeOfferSection?: boolean;
   audience: Exclude<PromoAudience, "test">;
   customerIds?: string[];
   customRecipients?: ImportedContact[];
