@@ -17,6 +17,10 @@ import {
   FileSpreadsheet,
   Download,
   X,
+  Bold,
+  Italic,
+  Strikethrough,
+  Code,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import type { Coupon, Order, UserProfile } from "@/types/ecommerce";
@@ -42,6 +46,48 @@ interface WhatsAppPromoPanelProps {
   onNotify: (msg: string) => void;
 }
 
+const PROMO_EMOJIS = ["🔥", "✨", "🎉", "🏷️", "👕", "⚡", "💥", "🛒", "🎁", "💯"];
+
+/** Renders native WhatsApp formatting (*bold*, _italic_, ~strike~, `mono`) in the live preview */
+function renderWhatsAppFormatted(text: string): React.ReactNode {
+  const tokenRegex = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~|`[^`\n]+`)/g;
+  const parts = text.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(1, -1)}
+        </strong>
+      );
+    }
+    if (part.startsWith("_") && part.endsWith("_") && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    if (part.startsWith("~") && part.endsWith("~") && part.length > 2) {
+      return (
+        <s key={idx} className="line-through">
+          {part.slice(1, -1)}
+        </s>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-[#F0F2F5] px-1 py-0.5 font-mono text-[11.5px]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export function WhatsAppPromoPanel({
   customers,
   orders,
@@ -50,6 +96,7 @@ export function WhatsAppPromoPanel({
   onNotify,
 }: WhatsAppPromoPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const messageTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Composer state
   const [imageUrl, setImageUrl] = useState("");
@@ -321,6 +368,43 @@ export function WhatsAppPromoPanel({
       ? activeImportedList?.contacts.length || 0
       : targetedCustomers.length;
 
+  const applyMessageFormat = (marker: "*" | "_" | "~" | "`", sample: string) => {
+    const el = messageTextareaRef.current;
+    if (!el) {
+      setMessage((prev) => `${prev}${prev ? " " : ""}${marker}${sample}${marker}`);
+      return;
+    }
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    const selected = message.slice(start, end);
+    const inner = selected || sample;
+    const wrapped = `${marker}${inner}${marker}`;
+    const next = message.slice(0, start) + wrapped + message.slice(end);
+    setMessage(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorStart = start + marker.length;
+      el.setSelectionRange(cursorStart, cursorStart + inner.length);
+    });
+  };
+
+  const insertMessageEmoji = (emoji: string) => {
+    const el = messageTextareaRef.current;
+    if (!el) {
+      setMessage((prev) => `${prev}${emoji}`);
+      return;
+    }
+    const start = el.selectionStart ?? message.length;
+    const end = el.selectionEnd ?? message.length;
+    const next = message.slice(0, start) + emoji + message.slice(end);
+    setMessage(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
   const handleSend = async (isTest: boolean) => {
     setError("");
     if (!includeOfferSection && !message.trim()) {
@@ -531,15 +615,78 @@ export function WhatsAppPromoPanel({
             </h3>
 
             <div>
-              <label className="block text-[11px] font-medium text-[#5B4F46]">
-                Promo Message <span className="text-[#9A8C80]">(Optional · Variable {"{{2}}"})</span>
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-[11px] font-medium text-[#5B4F46]">
+                  Promo Message <span className="text-[#9A8C80]">(Optional · Variable {"{{2}}"})</span>
+                </label>
+                <span className="text-[10px] text-[#8B7D70]">
+                  Select text &amp; click B / I / S to style for WhatsApp
+                </span>
+              </div>
+
+              {/* WhatsApp Styling Toolbar */}
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 rounded-t-lg border border-b-0 border-[#E0D7CB] bg-[#F6F1EA] px-2 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyMessageFormat("*", "bold text")}
+                  title="Bold (*text*)"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold text-[#211A16] hover:bg-white cursor-pointer"
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                  Bold
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMessageFormat("_", "italic text")}
+                  title="Italic (_text_)"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[#211A16] hover:bg-white cursor-pointer"
+                >
+                  <Italic className="h-3.5 w-3.5" />
+                  Italic
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMessageFormat("~", "old price")}
+                  title="Strikethrough (~text~)"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[#211A16] hover:bg-white cursor-pointer"
+                >
+                  <Strikethrough className="h-3.5 w-3.5" />
+                  Strike
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMessageFormat("`", "CODE")}
+                  title="Monospace (`text`)"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[#211A16] hover:bg-white cursor-pointer"
+                >
+                  <Code className="h-3.5 w-3.5" />
+                  Mono
+                </button>
+
+                <span className="mx-1 h-4 w-px bg-[#DFD5C8]" />
+
+                <div className="flex flex-wrap items-center gap-0.5">
+                  {PROMO_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => insertMessageEmoji(em)}
+                      title={`Insert ${em}`}
+                      className="rounded px-1.5 py-0.5 text-sm leading-none hover:bg-white cursor-pointer"
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <textarea
+                ref={messageTextareaRef}
                 rows={3}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Write your custom announcement or drop message..."
-                className="mt-1.5 w-full rounded-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 text-xs text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
+                className="w-full rounded-b-lg border border-[#E0D7CB] bg-[#FAF8F5] px-3 py-2 text-xs text-[#211A16] focus:border-[#A98B5E] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -973,14 +1120,16 @@ export function WhatsAppPromoPanel({
                 <div className="space-y-2 p-3 text-[12.5px] leading-relaxed text-[#111B21]">
                   <p>Hi Jithin,</p>
                   <p className="whitespace-pre-line">
-                    {message || "Your custom promo message appears here..."}
+                    {renderWhatsAppFormatted(
+                      message || "Your custom promo message appears here..."
+                    )}
                   </p>
                   {includeOfferSection && (
                     <div className="space-y-0.5 pt-1">
                       <p>
                         Offer Details:{" "}
                         <span className="font-semibold">
-                          {offerDetails || "Flat 20% OFF"}
+                          {renderWhatsAppFormatted(offerDetails || "Flat 20% OFF")}
                         </span>
                       </p>
                       <p>
