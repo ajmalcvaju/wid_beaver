@@ -14,11 +14,11 @@ export default function HomePage() {
     <>
       <PageBannerSlot pageType="HOME" position="top" />
       <TrustStrip />
-      <DarkStorySection />
       <PageBannerSlot pageType="HOME" position="middle" />
       <BestSellersSection products={[]} />
       <NewArrivalsSection products={[]} />
       <FeaturedProductsSection products={[]} />
+      <DarkStorySection />
       <PackagingShowcaseSection />
       <CommunitySection />
       <PageBannerSlot pageType="HOME" position="bottom" />
