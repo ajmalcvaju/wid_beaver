@@ -37,13 +37,13 @@ export default function AboutPage() {
         id="craftsmanship"
         className="max-w-[1280px] mx-auto px-6 sm:px-10 py-16 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center"
       >
-        <div className="lg:col-span-6 relative aspect-[4/3] rounded-[10px] overflow-hidden bg-[#E2D9CE] border border-[#D8CFC4]">
+        <div className="lg:col-span-6 relative aspect-[4/3] rounded-[10px] overflow-hidden bg-[#000000] border border-[#D8CFC4]">
           <Image
-            src="/images/packaging/woven-tag.jpg"
-            alt="WildBeaver woven neck label and heavyweight cotton collar"
+            src="/images/wildbeaver-emblem-dark.jpg"
+            alt="WildBeaver Built Wild Live Free primary emblem"
             fill
             sizes="(max-width: 1024px) 100vw, 50vw"
-            className="object-cover"
+            className="object-contain p-4"
           />
         </div>
         <div className="lg:col-span-6 space-y-5">
